@@ -1,4 +1,4 @@
-"""Your own data: download everything (GET /me/export) and delete the account (DELETE /me)."""
+"""Exports (the coach's everything, or one athlete) and deleting the coach's account."""
 
 from __future__ import annotations
 
@@ -8,45 +8,45 @@ import boto3
 import pg8000.native as pg
 from botocore.exceptions import BotoCoreError, ClientError
 
-from ..auth import forget_athlete
-from ..cascade import delete_lift_tree, delete_program_tree
-from ..config import (
-    AWS_REGION, COGNITO_USER_POOL_ID, DELETE_FRIENDSHIP_BATCH, DELETE_TIME_BUDGET_SECONDS,
-    UNDEFINED_TABLE,
-)
+from ..auth import forget_coach, own_athlete
+from ..cascade import delete_program_tree
+from ..config import AWS_REGION, COGNITO_USER_POOL_ID, DELETE_TIME_BUDGET_SECONDS, UNDEFINED_TABLE
 from ..db import Tx, pg_code, query, transaction
-from ..program_copy import detach_copies_of
+from ..deletion import delete_athlete_data
 from ..responses import HttpError, respond
-from ..validation import to_text
-from .coaching import _groups, _links
-from .friends import _delete_row, _name_key, _others
-from .profile import PROFILE_COLUMNS
+from ..rows import display_name
+from ..validation import path_id, to_text
+from .athletes import public_athlete
+from .groups import coach_groups
+from .notes import athlete_notes
 
 _cognito = boto3.client("cognito-idp", region_name=AWS_REGION)
 
 
 # ---------- Export ----------
 
-def _export_lifts(me: int) -> list[dict]:
-    """All the caller's lifts with sets and subsets nested, using one query."""
+def _export_lifts(athlete_id: int) -> list[dict]:
+    """All of an athlete's lifts with sets and subsets nested, using one query."""
     rows = query(
-        """SELECT l.id AS lift_id, l.date, l.body_weight,
+        """SELECT l.id AS lift_id, l.date, l.body_weight, l.program_name, l.program_day_name,
                   s.id AS set_id, s.position AS set_position,
                   sub.id AS subset_id, sub.position AS subset_position,
-                  sub.reps, sub.rir, sub.weight, e.name AS exercise_name
+                  sub.reps, sub.rir, sub.weight,
+                  sub.target_reps, sub.target_rir, sub.target_weight, e.name AS exercise_name
              FROM workout.lift l
              LEFT JOIN workout.exercise_set s ON s.lift_id = l.id
              LEFT JOIN workout.exercise_subset sub ON sub.exercise_set_id = s.id
              LEFT JOIN workout.exercise e ON e.id = sub.exercise_id
-            WHERE l.athlete_id = :me
+            WHERE l.athlete_id = :a
             ORDER BY l.date DESC, l.id DESC, s.position, s.id, sub.position, sub.id""",
-        me=me,
+        a=athlete_id,
     )
     lifts: dict[int, dict] = {}
     sets: dict[int, dict] = {}
     for r in rows:
         lift = lifts.setdefault(r["lift_id"], {
-            "id": r["lift_id"], "date": r["date"], "body_weight": r["body_weight"], "sets": [],
+            **{k: r[k] for k in ("date", "body_weight", "program_name", "program_day_name")},
+            "id": r["lift_id"], "sets": [],
         })
         if r["set_id"] is None:
             continue
@@ -55,31 +55,26 @@ def _export_lifts(me: int) -> list[dict]:
             lift["sets"].append(sets[r["set_id"]])
         if r["subset_id"] is not None:
             sets[r["set_id"]]["subsets"].append({
-                "id": r["subset_id"], "position": r["subset_position"],
-                "exercise": r["exercise_name"],
-                "reps": r["reps"], "rir": r["rir"], "weight": r["weight"],
+                "id": r["subset_id"], "position": r["subset_position"], "exercise": r["exercise_name"],
+                **{k: r[k] for k in ("reps", "rir", "weight", "target_reps", "target_rir", "target_weight")},
             })
     return list(lifts.values())
 
 
 def _export_programs(me: int) -> list[dict]:
-    """All the caller's programs with days, sets and subsets nested."""
+    """All the coach's programs with days, sets and subsets nested, and who has each."""
     rows = query(
-        """SELECT p.id AS program_id, COALESCE(sp.name, p.name) AS program_name,
-                  COALESCE(sp.start_date, p.start_date) AS start_date,
-                  COALESCE(sp.end_date, p.end_date) AS end_date, p.is_public,
-                  (p.source_program_id IS NOT NULL) AS synced,
+        """SELECT p.id AS program_id, p.name AS program_name, p.start_date, p.end_date,
                   pl.id AS day_id, pl.name AS day_name,
                   ps.id AS set_id, ps.position AS set_position,
-                  pss.id AS subset_id, pss.position AS subset_position, pss.reps,
-                  e.name AS exercise_name
+                  pss.id AS subset_id, pss.position AS subset_position,
+                  pss.reps, pss.rir, pss.weight, pss.percent_1rm, e.name AS exercise_name
              FROM workout.program p
-             LEFT JOIN workout.program sp ON sp.id = p.source_program_id
-             LEFT JOIN workout.program_lift pl ON pl.program_id = COALESCE(p.source_program_id, p.id)
+             LEFT JOIN workout.program_lift pl ON pl.program_id = p.id
              LEFT JOIN workout.program_exercise_set ps ON ps.program_lift_id = pl.id
              LEFT JOIN workout.program_exercise_subset pss ON pss.program_exercise_set_id = ps.id
              LEFT JOIN workout.exercise e ON e.id = pss.exercise_id
-            WHERE p.athlete_id = :me
+            WHERE p.coach_id = :me
             ORDER BY p.id DESC, pl.id, ps.position, ps.id, pss.position, pss.id""",
         me=me,
     )
@@ -89,8 +84,7 @@ def _export_programs(me: int) -> list[dict]:
     for r in rows:
         program = programs.setdefault(r["program_id"], {
             "id": r["program_id"], "name": r["program_name"],
-            "start_date": r["start_date"], "end_date": r["end_date"],
-            "public": bool(r["is_public"]), "synced_with_coach": bool(r["synced"]), "days": [],
+            "start_date": r["start_date"], "end_date": r["end_date"], "days": [],
         })
         if r["day_id"] is None:
             continue
@@ -104,108 +98,79 @@ def _export_programs(me: int) -> list[dict]:
             days[r["day_id"]]["sets"].append(sets[r["set_id"]])
         if r["subset_id"] is not None:
             sets[r["set_id"]]["subsets"].append({
-                "id": r["subset_id"], "position": r["subset_position"],
-                "exercise": r["exercise_name"], "reps": r["reps"],
+                "id": r["subset_id"], "position": r["subset_position"], "exercise": r["exercise_name"],
+                **{k: r[k] for k in ("reps", "rir", "weight", "percent_1rm")},
             })
     return list(programs.values())
 
 
-def _public_list(me: int, statuses: str, i_am: str) -> list[dict]:
-    """Public fields (username and name) of athletes on the other end of my rows."""
-    rows = _others(me, i_am, statuses)
-    rows.sort(key=_name_key)
-    return [{k: r[k] for k in ("username", "first_name", "last_name")} for r in rows]
+def _athlete_document(row: dict) -> dict:
+    """One athlete's profile, lifts and the coach's notes about them."""
+    profile = public_athlete(row)
+    profile.pop("id")
+    return {
+        "profile": profile,
+        "lifts": _export_lifts(row["id"]),
+        "notes": [
+            {k: n[k] for k in ("lift_date", "body", "created_at", "updated_at")}
+            for n in athlete_notes(row["id"])
+        ],
+    }
 
 
-def _coaching_links(me: int, i_am: str) -> list[dict]:
-    """Accepted coaching links as public fields. i_am is "coach" or "athlete"."""
-    rows = _links(me, i_am, "('accepted')")
-    rows.sort(key=_name_key)
-    return rows
-
-
-def _export_groups(me: int) -> list[dict]:
-    """My coaching groups with the usernames in each (they are private to me, the coach)."""
-    names = {r["id"]: r["username"] for r in _links(me, "coach", "('accepted')")}
-    return [{"name": g["name"], "athletes": sorted(names[a] for a in g["athlete_ids"] if a in names)}
-            for g in _groups(me)]
-
-
-def _usernames(rows: list[dict]) -> list[dict]:
-    return [{k: r[k] for k in ("username", "first_name", "last_name")} | {"can_see_body_weight": bool(r["can_see_body_weight"])} for r in rows]
+def export_athlete(req):
+    """Everything held about one athlete, for when they ask to see it."""
+    row = own_athlete(path_id(req), req["coach_id"])
+    programs = query(
+        """SELECT p.name, pa.assigned_at FROM workout.program_assignment pa
+             JOIN workout.program p ON p.id = pa.program_id
+            WHERE pa.athlete_id = :a ORDER BY p.id""",
+        a=row["id"],
+    )
+    groups = [g["name"] for g in coach_groups(req["coach_id"]) if row["id"] in g["athlete_ids"]]
+    return respond(200, {**_athlete_document(row), "assigned_programs": programs, "groups": groups})
 
 
 def export_me(req):
-    """Everything the caller owns, as JSON. Never includes cognito_sub or internal ids of others."""
-    me = req["athlete_id"]
-    [profile] = query(f"SELECT {PROFILE_COLUMNS} FROM workout.athlete WHERE id = :me", me=me)
-    friends = (_public_list(me, "('accepted')", "requester")
-               + _public_list(me, "('accepted')", "addressee"))
-    friends.sort(key=lambda a: a["username"])
+    """Everything the coach holds. Never includes cognito_sub."""
+    me = req["coach_id"]
+    [coach] = query("SELECT first_name, last_name FROM workout.coach WHERE id = :me", me=me)
+    athletes = query(
+        """SELECT id, first_name, last_name, username, dob, gender, height, archived_at
+             FROM workout.athlete WHERE coach_id = :me ORDER BY id""",
+        me=me,
+    )
+    names = {a["id"]: display_name(a) for a in athletes}
+    assigned: dict[int, list[str]] = {}
+    for r in query("SELECT program_id, athlete_id FROM workout.program_assignment WHERE coach_id = :me", me=me):
+        assigned.setdefault(r["program_id"], []).append(names.get(r["athlete_id"], ""))
     return respond(200, {
-        "profile": {k: v for k, v in profile.items() if k != "id"},
-        "lifts": _export_lifts(me),
-        "programs": _export_programs(me),
-        "friends": friends,
-        "blocked": _public_list(me, "('blocked')", "requester"),
-        "coaches": _usernames(_coaching_links(me, "athlete")),
-        "coaching": _usernames(_coaching_links(me, "coach")),
-        "coach_groups": _export_groups(me),  # only blocks the caller made
+        "coach": coach,
+        "athletes": [_athlete_document(a) for a in athletes],
+        "programs": [{**p, "assigned_to": sorted(assigned.get(p["id"], []))} for p in _export_programs(me)],
+        "groups": [
+            {"name": g["name"], "athletes": sorted(names[a] for a in g["athlete_ids"] if a in names)}
+            for g in coach_groups(me)
+        ],
     })
 
 
 # ---------- Delete ----------
 
 def _delete_in_batches(me: int, deadline: float) -> bool:
-    """Delete the caller's data, one small transaction at a time. True when nothing is left.
+    """Delete the coach's data, one small transaction at a time. True when nothing is left.
 
-    Safe to repeat: every step starts from what is still in the database, and the athlete
-    row goes last, so a stopped run can simply be started again.
+    Safe to repeat: every step starts from what is still in the database, and the coach row
+    goes last, so a stopped run can simply be started again.
     """
-    for table, delete_tree in (("lift", delete_lift_tree), ("program", delete_program_tree)):
-        for row in query(f"SELECT id FROM workout.{table} WHERE athlete_id = :me", me=me):
-            if time.monotonic() > deadline:
-                return False
-            if table == "program":
-                detach_copies_of(row["id"])  # athletes following it keep a copy
-            transaction(lambda tx, row_id=row["id"]: delete_tree(tx, row_id))
-
-    pairs = query(
-        """SELECT requester_id, addressee_id FROM workout.friendship
-            WHERE requester_id = :me OR addressee_id = :me""",
-        me=me,
-    )
-    for i in range(0, len(pairs), DELETE_FRIENDSHIP_BATCH):
+    for athlete in query("SELECT id FROM workout.athlete WHERE coach_id = :me", me=me):
+        if time.monotonic() > deadline or not delete_athlete_data(athlete["id"], deadline):
+            return False
+    for program in query("SELECT id FROM workout.program WHERE coach_id = :me", me=me):
         if time.monotonic() > deadline:
             return False
-        batch = pairs[i:i + DELETE_FRIENDSHIP_BATCH]
-
-        def work(tx: Tx, batch=batch):
-            for p in batch:
-                _delete_row(tx, p["requester_id"], p["addressee_id"])
-
-        transaction(work)
-
-    links = query(
-        "SELECT coach_id, athlete_id FROM workout.coaching WHERE coach_id = :me OR athlete_id = :me",
-        me=me,
-    )
-    for i in range(0, len(links), DELETE_FRIENDSHIP_BATCH):
-        if time.monotonic() > deadline:
-            return False
-        batch = links[i:i + DELETE_FRIENDSHIP_BATCH]
-
-        def work_links(tx: Tx, batch=batch):
-            for p in batch:
-                tx.query(
-                    "DELETE FROM workout.coaching WHERE coach_id = :coach AND athlete_id = :athlete",
-                    coach=p["coach_id"], athlete=p["athlete_id"],
-                )
-
-        transaction(work_links)
-
-    # My groups (one transaction each, since a group can list many athletes), and any group
-    # that lists me.
+        transaction(lambda tx, program_id=program["id"]: delete_program_tree(tx, program_id))
+    # One transaction per group, since a group can list many athletes.
     for group in query("SELECT id FROM workout.coach_group WHERE coach_id = :me", me=me):
         if time.monotonic() > deadline:
             return False
@@ -215,17 +180,16 @@ def _delete_in_batches(me: int, deadline: float) -> bool:
             tx.query("DELETE FROM workout.coach_group WHERE id = :g", g=group_id)
 
         transaction(drop_group)
-    query("DELETE FROM workout.coach_group_member WHERE athlete_id = :me", me=me)
 
     if time.monotonic() > deadline:
         return False
     try:
-        # A person's attempt log (at most a few dozen rows, since old ones are purged on read).
+        # The attempt log (at most a few dozen rows, since old ones are purged on read).
         query("DELETE FROM workout.rate_limit WHERE athlete_id = :me", me=me)
     except pg.DatabaseError as err:
         if pg_code(err) != UNDEFINED_TABLE:  # table not created yet: nothing to delete
             raise
-    query("DELETE FROM workout.athlete WHERE id = :me", me=me)
+    query("DELETE FROM workout.coach WHERE id = :me", me=me)
     return True
 
 
@@ -243,19 +207,20 @@ def _delete_cognito_user(claims: dict) -> None:
 
 
 def delete_me(req):
-    """Delete the caller's data and sign-in. Answers 202 when it needs calling again to finish."""
-    me = req["athlete_id"]
+    """{confirm: "DELETE"}: delete every athlete, program and group, then the coach and sign-in.
+
+    Answers 202 when it needs calling again to finish.
+    """
+    me = req["coach_id"]
     claims = req["claims"]
-    confirm = to_text(req["body"].get("confirm"), "confirm").lower()
-    [row] = query("SELECT username FROM workout.athlete WHERE id = :me", me=me)
-    if confirm != row["username"].lower():
-        raise HttpError(400, "Type your username exactly to confirm")
+    if to_text(req["body"].get("confirm"), "confirm") != "DELETE":
+        raise HttpError(400, "Type DELETE to confirm")
 
     deadline = time.monotonic() + DELETE_TIME_BUDGET_SECONDS
     if not _delete_in_batches(me, deadline):
         return respond(202, {"done": False, "message": "Still deleting; send the same request again"})
 
-    forget_athlete(claims["sub"])
+    forget_coach(claims["sub"])
     try:
         _delete_cognito_user(claims)
     except (ClientError, BotoCoreError):

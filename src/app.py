@@ -7,7 +7,7 @@ import logging
 import time
 
 from . import config, throttle
-from .auth import claims_from_event, current_athlete_id
+from .auth import claims_from_event, current_coach_id
 from .logs import log_event
 from .responses import HttpError, parse_body, respond
 from .routes import ROUTES
@@ -16,7 +16,7 @@ log = logging.getLogger()
 
 
 def _dispatch(event: dict, method: str, path: str, seen: dict) -> dict:
-    """Route one request. `seen` collects the route pattern and athlete id for the log line."""
+    """Route one request. `seen` collects the route pattern and coach id for the log line."""
     try:
         claims = claims_from_event(event)  # 401 if not signed in
         path_matched = False
@@ -27,14 +27,14 @@ def _dispatch(event: dict, method: str, path: str, seen: dict) -> dict:
             path_matched = True
             if route_method == method:
                 seen["route"] = pattern
-                athlete_id = current_athlete_id(claims)
-                seen["athlete_id"] = athlete_id
+                coach_id = current_coach_id(claims)
+                seen["coach_id"] = coach_id
                 body = parse_body(event)
-                action = throttle.action_for(method, pattern, body)
+                action = throttle.action_for(method, pattern)
                 if action:
-                    throttle.check(athlete_id, action)  # 429 when over the limit
+                    throttle.check(coach_id, action)  # 429 when over the limit
                 return fn({
-                    "athlete_id": athlete_id,
+                    "coach_id": coach_id,
                     "claims": claims,
                     "params": match.groupdict(),
                     "query": event.get("queryStringParameters") or {},
@@ -80,13 +80,13 @@ def handler(event, context):
     seen: dict = {}
     response = _dispatch(event, method, path, seen)
     # One line per request. Only the route pattern (never the raw path with ids), the
-    # status and the athlete id: no bodies, emails or tokens.
+    # status and the coach id: no bodies, emails or tokens.
     log_event(
         "request",
         method=method,
         route=seen.get("route", "unmatched"),
         status=response["statusCode"],
-        athlete_id=seen.get("athlete_id"),
+        coach_id=seen.get("coach_id"),
         duration_ms=round((time.monotonic() - started) * 1000),
     )
     return response

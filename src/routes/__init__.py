@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import account, coaching, friends, lifts, profile, programs, progress, reference
+from . import account, athletes, groups, lifts, notes, profile, programs, progress, reference
 
 
 def _compile(pattern: str) -> re.Pattern:
@@ -16,38 +16,51 @@ def _compile(pattern: str) -> re.Pattern:
 
 
 _ROUTES = [
-    # Profile
+    # The signed-in coach
     ("GET",    "/me",                         profile.get_me),
     ("PUT",    "/me",                         profile.update_me),
     ("GET",    "/me/export",                  account.export_me),
     ("DELETE", "/me",                         account.delete_me),
+    # Athletes
+    ("GET",    "/roster",                     athletes.roster),
+    ("GET",    "/athletes",                   athletes.list_athletes),
+    ("POST",   "/athletes",                   athletes.create_athlete),
+    ("GET",    "/athletes/{id}",              athletes.get_athlete),
+    ("PUT",    "/athletes/{id}",              athletes.update_athlete),
+    ("DELETE", "/athletes/{id}",              athletes.delete_athlete),
+    ("GET",    "/athletes/{id}/export",       account.export_athlete),
+    ("GET",    "/athletes/{id}/lifts",        lifts.list_athlete_lifts),
+    ("POST",   "/athletes/{id}/lifts",        lifts.create_lift),
+    ("GET",    "/athletes/{id}/programs",     programs.list_athlete_programs),
+    ("GET",    "/athletes/{id}/progress/body-weight", progress.progress_body_weight),
+    ("GET",    "/athletes/{id}/progress/strength",    progress.progress_strength),
+    ("GET",    "/athletes/{id}/notes",        notes.list_notes),
+    ("POST",   "/athletes/{id}/notes",        notes.create_note),
+    ("PUT",    "/notes/{id}",                 notes.update_note),
+    ("DELETE", "/notes/{id}",                 notes.delete_note),
     # Reference data
     ("GET",    "/muscle-groups",              reference.list_muscle_groups),
     ("GET",    "/exercises",                  reference.list_exercises),
     ("POST",   "/exercises",                  reference.create_exercise),
     # Lifts
-    ("GET",    "/lifts",                      lifts.list_my_lifts),
-    ("POST",   "/lifts",                      lifts.create_lift),
     ("GET",    "/lifts/{id}",                 lifts.get_lift),
     ("PUT",    "/lifts/{id}",                 lifts.update_lift),
     ("DELETE", "/lifts/{id}",                 lifts.delete_lift),
     ("POST",   "/lifts/{id}/sets",            lifts.add_set_to_lift),
     ("POST",   "/lifts/{id}/apply",           lifts.apply_program_day),
+    ("PUT",    "/lifts/{id}/results",         lifts.save_results),
     ("PUT",    "/sets/{id}",                  lifts.update_set),
     ("DELETE", "/sets/{id}",                  lifts.delete_set),
     ("POST",   "/sets/{id}/subsets",          lifts.add_subset_to_set),
     ("PUT",    "/subsets/{id}",               lifts.update_subset),
     ("DELETE", "/subsets/{id}",               lifts.delete_subset),
-    # Progress
-    ("GET",    "/progress/body-weight",       progress.progress_body_weight),
-    ("GET",    "/progress/strength",          progress.progress_strength),
     # Programs
     ("GET",    "/programs",                   programs.list_programs),
     ("POST",   "/programs",                   programs.create_program),
     ("GET",    "/programs/{id}",              programs.get_program),
     ("PUT",    "/programs/{id}",              programs.update_program),
     ("DELETE", "/programs/{id}",              programs.delete_program),
-    ("POST",   "/programs/{id}/send",         coaching.send_program),
+    ("PUT",    "/programs/{id}/athletes",     programs.set_athletes),
     ("POST",   "/programs/{id}/days",         programs.add_program_day),
     ("PUT",    "/program-days/{id}",          programs.update_program_day),
     ("DELETE", "/program-days/{id}",          programs.delete_program_day),
@@ -57,39 +70,10 @@ _ROUTES = [
     ("POST",   "/program-sets/{id}/subsets",  programs.add_program_subset),
     ("PUT",    "/program-subsets/{id}",       programs.update_program_subset),
     ("DELETE", "/program-subsets/{id}",       programs.delete_program_subset),
-    # Friends
-    ("GET",    "/friends",                    friends.list_friends),
-    ("PUT",    "/friends/{id}",               friends.set_hide_lifts),
-    ("DELETE", "/friends/{id}",               friends.remove_friend),
-    ("GET",    "/friend-requests",            friends.list_requests),
-    ("POST",   "/friend-requests",            friends.send_request),
-    ("PUT",    "/friend-requests/{id}",       friends.answer_request),
-    ("DELETE", "/friend-requests/{id}",       friends.cancel_request),
-    ("GET",    "/athletes/{id}",              friends.get_friend),
-    ("GET",    "/athletes/{id}/lifts",        friends.list_friend_lifts),
-    ("GET",    "/athletes/{id}/lifts/{lift_id}", friends.get_friend_lift),
-    ("GET",    "/athletes/{id}/programs",     friends.list_friend_programs),
-    ("GET",    "/athletes/{id}/programs/{program_id}", friends.get_friend_program),
-    ("POST",   "/athletes/{id}/programs/{program_id}/copy", friends.copy_friend_program),
-    # Coaching
-    ("GET",    "/coaching",                   coaching.list_coaching),
-    ("POST",   "/coaching-requests",          coaching.send_request),
-    ("PUT",    "/coaching-requests/{id}",     coaching.answer_request),
-    ("DELETE", "/coaching-requests/{id}",     coaching.cancel_request),
-    ("POST",   "/coach-groups",               coaching.create_group),
-    ("PUT",    "/coach-groups/{id}",          coaching.update_group),
-    ("DELETE", "/coach-groups/{id}",          coaching.delete_group),
-    ("PUT",    "/coaches/{id}",               coaching.set_sharing),
-    ("DELETE", "/coaches/{id}",               coaching.remove_coach),
-    ("DELETE", "/coached/{id}",               coaching.stop_coaching),
-    ("GET",    "/coached/{id}",               coaching.get_athlete),
-    ("GET",    "/coached/{id}/lifts",         coaching.list_athlete_lifts),
-    ("GET",    "/coached/{id}/lifts/{lift_id}", coaching.get_athlete_lift),
-    ("GET",    "/coached/{id}/programs",      coaching.list_athlete_programs),
-    ("GET",    "/coached/{id}/programs/{program_id}", coaching.get_athlete_program),
-    ("GET",    "/blocks",                     friends.list_blocks),
-    ("POST",   "/blocks",                     friends.block_by_username),
-    ("PUT",    "/blocks/{id}",                friends.block_athlete),
-    ("DELETE", "/blocks/{id}",                friends.unblock_athlete),
+    # Coach groups
+    ("GET",    "/coach-groups",               groups.list_groups),
+    ("POST",   "/coach-groups",               groups.create_group),
+    ("PUT",    "/coach-groups/{id}",          groups.update_group),
+    ("DELETE", "/coach-groups/{id}",          groups.delete_group),
 ]
 ROUTES = [(method, _compile(path), fn, path) for method, path, fn in _ROUTES]

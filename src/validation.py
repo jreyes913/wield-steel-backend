@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import date
 from typing import Any, Callable
@@ -38,9 +39,12 @@ def to_float(value: Any, field: str = "value") -> float:
     if isinstance(value, bool):
         raise HttpError(400, f"{field} must be a number")
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         raise HttpError(400, f"{field} must be a number")
+    if not math.isfinite(number):
+        raise HttpError(400, f"{field} must be a number")
+    return number
 
 
 def to_text(value: Any, field: str = "value") -> str:
@@ -55,12 +59,28 @@ def to_bool(value: Any, field: str = "value") -> bool:
     return value
 
 
-def to_username(value: Any, field: str = "username") -> str:
-    """A username: 3 to 30 letters, digits, dots, underscores or hyphens. Returned lowercase."""
-    text = to_text(value, field).lower()
-    if not re.fullmatch(r"[a-z0-9._-]{3,30}", text):
-        raise HttpError(400, f"{field} must be 3 to 30 letters, numbers, dots, underscores or hyphens")
+def to_name(value: Any, field: str = "name", limit: int = 100) -> str:
+    text = to_text(value, field)
+    if len(text) > limit:
+        raise HttpError(400, f"{field} can be at most {limit} characters")
     return text
+
+
+def not_negative(convert: Callable) -> Callable:
+    """A converter that also refuses numbers below zero."""
+    def run(value: Any, field: str):
+        number = convert(value, field)
+        if number < 0:
+            raise HttpError(400, f"{field} can't be negative")
+        return number
+    return run
+
+
+def to_id_list(value: Any, field: str = "athlete_ids") -> list[int]:
+    """A list of ids (whole numbers), without repeats."""
+    if not isinstance(value, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in value):
+        raise HttpError(400, f"{field} must be a list of ids")
+    return list(dict.fromkeys(value))
 
 
 def optional(convert: Callable, value: Any, field: str):

@@ -1,9 +1,10 @@
-"""Progress charts: body weight over time and strength for one exercise."""
+"""Progress charts for one athlete: body weight over time and strength for one exercise."""
 
+from ..auth import own_athlete
 from ..db import query
 from ..responses import HttpError, respond
 from ..strength import compute_strength
-from ..validation import to_date, to_int
+from ..validation import path_id, to_date, to_int
 
 
 def _date_range_clause(req, column: str, params: dict) -> str:
@@ -20,11 +21,11 @@ def _date_range_clause(req, column: str, params: dict) -> str:
 
 
 def progress_body_weight(req):
-    params = {"me": req["athlete_id"]}
+    params = {"a": own_athlete(path_id(req), req["coach_id"])["id"]}
     where = _date_range_clause(req, "date", params)
     rows = query(
         f"""SELECT date, body_weight FROM workout.lift
-             WHERE athlete_id = :me AND body_weight IS NOT NULL{where}
+             WHERE athlete_id = :a AND body_weight IS NOT NULL{where}
              ORDER BY date, id""",
         **params,
     )
@@ -32,6 +33,7 @@ def progress_body_weight(req):
 
 
 def progress_strength(req):
+    athlete_id = own_athlete(path_id(req), req["coach_id"])["id"]
     q = req["query"]
     if not q.get("exercise_id"):
         raise HttpError(400, "exercise_id is required")
@@ -40,7 +42,7 @@ def progress_strength(req):
     if not exercise:
         raise HttpError(404, "Exercise not found")
 
-    params = {"me": req["athlete_id"], "ex": exercise_id}
+    params = {"a": athlete_id, "ex": exercise_id}
     where = _date_range_clause(req, "l.date", params)
     rows = query(
         f"""SELECT l.id AS lift_id, l.date,
@@ -49,7 +51,7 @@ def progress_strength(req):
               FROM workout.lift l
               JOIN workout.exercise_set s ON s.lift_id = l.id
               JOIN workout.exercise_subset sub ON sub.exercise_set_id = s.id
-             WHERE l.athlete_id = :me AND sub.exercise_id = :ex
+             WHERE l.athlete_id = :a AND sub.exercise_id = :ex
                AND sub.weight IS NOT NULL AND sub.reps IS NOT NULL{where}
              ORDER BY l.date, l.id, s.position, s.id, sub.position, sub.id""",
         **params,

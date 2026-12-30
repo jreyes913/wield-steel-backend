@@ -46,3 +46,9 @@ def update_row(table: str, row_id: int, body: dict, fields: dict, db: Tx | None 
         **updates,
     )
     return rows[0]
+
+
+def display_name(athlete: dict) -> str:
+    """What an athlete is called on screen, in exports and when confirming a delete."""
+    name = " ".join(p for p in (athlete.get("first_name"), athlete.get("last_name")) if p)
+    return name or athlete.get("username") or f"Athlete {athlete['id']}"

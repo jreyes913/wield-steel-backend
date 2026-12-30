@@ -6,6 +6,11 @@ from src import config
 from src.app import handler
 
 
+@pytest.fixture(autouse=True)
+def coach(sql):
+    sql("INSERT INTO workout.coach (id, cognito_sub) VALUES (1, 's-origin')")
+
+
 def _event(headers, method="GET"):
     return {
         "rawPath": "/me",

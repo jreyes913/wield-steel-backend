@@ -1,14 +1,23 @@
-"""Logged workouts: lifts, their sets and subsets, and applying a program day."""
+"""Logged workouts: an athlete's lifts, their sets and subsets, planned sets and results.
+
+A subset has two groups of values. reps, rir and weight are what was performed. target_reps,
+target_rir and target_weight are what was planned, copied from a program day when it was
+applied; later changes to the program never touch them.
+"""
 
 from __future__ import annotations
 
-from ..auth import own_lift, own_set, own_subset, readable_program_day
+from datetime import timedelta
+
+from ..auth import own_athlete, own_lift, own_program_day, own_set, own_subset
 from ..cascade import delete_lift_tree, delete_set_tree
+from ..config import E1RM_LOOKBACK_DAYS, MAX_RESULTS
 from ..db import Tx, query, transaction
-from ..responses import respond
-from ..rows import assert_exists, update_row
+from ..responses import HttpError, respond
+from ..roster import as_date, best_e1rm
+from ..rows import assert_exists, display_name, update_row
 from ..validation import (
-    optional, path_id, require_fields, to_date, to_float, to_int, validate_subsets,
+    not_negative, optional, path_id, require_fields, to_date, to_float, to_int, validate_subsets,
 )
 
 SUBSET_FIELDS = {
@@ -19,20 +28,51 @@ SUBSET_FIELDS = {
     "weight":      (to_float, False),
 }
 
+RESULT_FIELDS = {
+    "reps":   not_negative(to_int),
+    "rir":    not_negative(to_int),
+    "weight": not_negative(to_float),
+}
 
-def _lift_detail(lift: dict) -> dict:
-    """A lift with its sets and subsets nested, in position order."""
+
+def _previous_sets(lift: dict, exercise_id: int) -> dict | None:
+    """The athlete's performed sets of one exercise in their most recent earlier lift with it."""
+    found = query(
+        """SELECT l.id, l.date FROM workout.lift l
+             JOIN workout.exercise_set s ON s.lift_id = l.id
+             JOIN workout.exercise_subset sub ON sub.exercise_set_id = s.id
+            WHERE l.athlete_id = :a AND sub.exercise_id = :ex AND sub.reps IS NOT NULL
+              AND (l.date < :date OR (l.date = :date AND l.id < :id))
+            ORDER BY l.date DESC, l.id DESC
+            LIMIT 1""",
+        a=lift["athlete_id"], ex=exercise_id, date=lift["date"], id=lift["id"],
+    )
+    if not found:
+        return None
+    sets = query(
+        """SELECT sub.reps, sub.rir, sub.weight FROM workout.exercise_set s
+             JOIN workout.exercise_subset sub ON sub.exercise_set_id = s.id
+            WHERE s.lift_id = :id AND sub.exercise_id = :ex AND sub.reps IS NOT NULL
+            ORDER BY s.position, s.id, sub.position, sub.id""",
+        id=found[0]["id"], ex=exercise_id,
+    )
+    return {"exercise_id": exercise_id, "lift_id": found[0]["id"], "date": found[0]["date"], "sets": sets}
+
+
+def lift_sets(lift_id: int) -> list[dict]:
+    """A lift's sets and subsets nested, in position order."""
     rows = query(
         """SELECT s.id AS set_id, s.position AS set_position,
                   sub.id AS subset_id, sub.position AS subset_position,
                   sub.reps, sub.rir, sub.weight,
+                  sub.target_reps, sub.target_rir, sub.target_weight,
                   e.id AS exercise_id, e.name AS exercise_name
              FROM workout.exercise_set s
              LEFT JOIN workout.exercise_subset sub ON sub.exercise_set_id = s.id
              LEFT JOIN workout.exercise e ON e.id = sub.exercise_id
             WHERE s.lift_id = :id
             ORDER BY s.position, s.id, sub.position, sub.id""",
-        id=lift["id"],
+        id=lift_id,
     )
     sets: dict[int, dict] = {}
     for r in rows:
@@ -44,44 +84,73 @@ def _lift_detail(lift: dict) -> dict:
                 "id": r["subset_id"],
                 "position": r["subset_position"],
                 "exercise": {"id": r["exercise_id"], "name": r["exercise_name"]},
-                "reps": r["reps"],
-                "rir": r["rir"],
-                "weight": r["weight"],
+                **{k: r[k] for k in ("reps", "rir", "weight", "target_reps", "target_rir", "target_weight")},
             })
-    return {**lift, "sets": list(sets.values())}
+    return list(sets.values())
+
+
+def _lift_detail(lift: dict, me: int) -> dict:
+    """A lift with its sets, who it belongs to, and what they did last time."""
+    sets = lift_sets(lift["id"])
+    exercises = dict.fromkeys(sub["exercise"]["id"] for s in sets for sub in s["subsets"])
+    previous = [p for p in (_previous_sets(lift, ex) for ex in exercises) if p]
+    athlete = own_athlete(lift["athlete_id"], me)
+    return {
+        **lift,
+        "athlete": {"id": athlete["id"], "name": display_name(athlete)},
+        "sets": sets,
+        "previous": previous,
+    }
 
 
 # ---------- Lifts ----------
 
-def list_my_lifts(req):
+def list_athlete_lifts(req):
+    athlete_id = path_id(req)
+    own_athlete(athlete_id, req["coach_id"])
     rows = query(
-        "SELECT * FROM workout.lift WHERE athlete_id = :me ORDER BY date DESC, id DESC",
-        me=req["athlete_id"],
+        "SELECT * FROM workout.lift WHERE athlete_id = :a ORDER BY date DESC, id DESC",
+        a=athlete_id,
     )
     return respond(200, rows)
 
 
 def create_lift(req):
+    """Log a session: {date, body_weight?, program_day_id?}.
+
+    With program_day_id the day is applied in the same transaction, so a failure leaves
+    no empty lift behind.
+    """
+    athlete_id = path_id(req)
+    me = req["coach_id"]
+    own_athlete(athlete_id, me)
     body = req["body"]
     require_fields(body, "date")
-    [row] = query(
-        """INSERT INTO workout.lift (date, athlete_id, body_weight)
-           VALUES (:date, :me, :bw) RETURNING *""",
-        date=to_date(body["date"]),
-        me=req["athlete_id"],  # always the caller — never taken from the body
-        bw=optional(to_int, body.get("body_weight"), "body_weight"),
-    )
-    return respond(201, row)
+    lift_date = to_date(body["date"])
+    body_weight = optional(to_int, body.get("body_weight"), "body_weight")
+    day_id = optional(to_int, body.get("program_day_id"), "program_day_id")
+
+    def work(tx: Tx):
+        [row] = tx.query(
+            """INSERT INTO workout.lift (date, athlete_id, body_weight)
+               VALUES (:date, :a, :bw) RETURNING *""",
+            date=lift_date, a=athlete_id, bw=body_weight,
+        )
+        if day_id is None:
+            return row
+        return _apply(tx, row, day_id, me)
+
+    return respond(201, transaction(work))
 
 
 def get_lift(req):
-    lift = own_lift(path_id(req), req["athlete_id"])
-    return respond(200, _lift_detail(lift))
+    me = req["coach_id"]
+    return respond(200, _lift_detail(own_lift(path_id(req), me), me))
 
 
 def update_lift(req):
     lift_id = path_id(req)
-    own_lift(lift_id, req["athlete_id"])
+    own_lift(lift_id, req["coach_id"])
     row = update_row("lift", lift_id, req["body"], {
         "date":        (to_date, True),
         "body_weight": (to_int, False),
@@ -93,7 +162,7 @@ def delete_lift(req):
     lift_id = path_id(req)
 
     def work(tx: Tx):
-        own_lift(lift_id, req["athlete_id"], tx)
+        own_lift(lift_id, req["coach_id"], tx)
         delete_lift_tree(tx, lift_id)
 
     transaction(work)
@@ -126,7 +195,7 @@ def add_set_to_lift(req):
     subsets = validate_subsets(body.get("subsets"))
 
     def work(tx: Tx):
-        own_lift(lift_id, req["athlete_id"], tx)
+        own_lift(lift_id, req["coach_id"], tx)
         [new_set] = tx.query(
             """INSERT INTO workout.exercise_set (lift_id, position)
                VALUES (:lift_id, :pos) RETURNING *""",
@@ -141,7 +210,7 @@ def add_set_to_lift(req):
 
 def update_set(req):
     set_id = path_id(req)
-    own_set(set_id, req["athlete_id"])
+    own_set(set_id, req["coach_id"])
     row = update_row("exercise_set", set_id, req["body"], {"position": (to_int, True)})
     return respond(200, row)
 
@@ -150,7 +219,7 @@ def delete_set(req):
     set_id = path_id(req)
 
     def work(tx: Tx):
-        own_set(set_id, req["athlete_id"], tx)
+        own_set(set_id, req["coach_id"], tx)
         delete_set_tree(tx, set_id)
 
     transaction(work)
@@ -163,7 +232,7 @@ def add_subset_to_set(req):
     require_fields(body, "exercise_id", "position")
 
     def work(tx: Tx):
-        own_set(set_id, req["athlete_id"], tx)
+        own_set(set_id, req["coach_id"], tx)
         return _insert_subset(tx, set_id, body)
 
     return respond(201, transaction(work))
@@ -172,7 +241,7 @@ def add_subset_to_set(req):
 def update_subset(req):
     subset_id = path_id(req)
     body = req["body"]
-    own_subset(subset_id, req["athlete_id"])
+    own_subset(subset_id, req["coach_id"])
     if body.get("exercise_id") is not None:
         assert_exists("exercise", to_int(body["exercise_id"], "exercise_id"))
     return respond(200, update_row("exercise_subset", subset_id, body, SUBSET_FIELDS))
@@ -180,57 +249,132 @@ def update_subset(req):
 
 def delete_subset(req):
     subset_id = path_id(req)
-    own_subset(subset_id, req["athlete_id"])
+    own_subset(subset_id, req["coach_id"])
     query("DELETE FROM workout.exercise_subset WHERE id = :id", id=subset_id)
     return respond(200, {"deleted": subset_id})
 
 
-# ---------- Apply a program day to a lift ----------
+# ---------- Planned work: apply a program day ----------
+
+def _target_weight(tx: Tx, lift: dict, planned: dict, cache: dict) -> float | None:
+    """The plan's weight, or its share of the best estimated 1RM before the lift's date."""
+    if planned["percent_1rm"] is None:
+        return planned["weight"]
+    exercise_id = planned["exercise_id"]
+    if exercise_id not in cache:
+        day = as_date(lift["date"])
+        cache[exercise_id] = best_e1rm(tx.query(
+            """SELECT sub.weight, sub.reps, sub.rir FROM workout.lift l
+                 JOIN workout.exercise_set s ON s.lift_id = l.id
+                 JOIN workout.exercise_subset sub ON sub.exercise_set_id = s.id
+                WHERE l.athlete_id = :a AND sub.exercise_id = :ex
+                  AND l.date >= :start AND l.date < :day
+                  AND sub.weight IS NOT NULL AND sub.reps IS NOT NULL""",
+            a=lift["athlete_id"], ex=exercise_id,
+            start=day - timedelta(days=E1RM_LOOKBACK_DAYS), day=day,
+        ))
+    if cache[exercise_id] is None:
+        return None  # no estimate: leave the weight to the coach
+    return round(cache[exercise_id] * planned["percent_1rm"] / 100, 2)
+
+
+def _apply(tx: Tx, lift: dict, day_id: int, me: int) -> dict:
+    """Copy a program day into a lift as targets. reps, rir and weight stay empty."""
+    day = own_program_day(day_id, me, tx)
+    if lift["program_lift_id"] is not None and lift["program_lift_id"] != day_id:
+        raise HttpError(409, "This session already follows a different program day")
+    [row] = tx.query(
+        """UPDATE workout.lift
+              SET program_lift_id = :day, program_name = :program, program_day_name = :name
+            WHERE id = :id RETURNING *""",
+        day=day_id, program=day["program_name"], name=day["name"], id=lift["id"],
+    )
+    # Append after any sets already in the lift so positions don't collide.
+    position = tx.query(
+        "SELECT COALESCE(MAX(position), 0) AS max_pos FROM workout.exercise_set WHERE lift_id = :id",
+        id=lift["id"],
+    )[0]["max_pos"]
+    estimates: dict = {}
+    for template in tx.query(
+        "SELECT id FROM workout.program_exercise_set WHERE program_lift_id = :id ORDER BY position, id",
+        id=day_id,
+    ):
+        position += 1
+        [new_set] = tx.query(
+            "INSERT INTO workout.exercise_set (lift_id, position) VALUES (:lift_id, :pos) RETURNING id",
+            lift_id=lift["id"], pos=position,
+        )
+        for planned in tx.query(
+            """SELECT exercise_id, position, reps, rir, weight, percent_1rm
+                 FROM workout.program_exercise_subset
+                WHERE program_exercise_set_id = :id ORDER BY position, id""",
+            id=template["id"],
+        ):
+            tx.query(
+                """INSERT INTO workout.exercise_subset
+                     (exercise_set_id, exercise_id, position, target_reps, target_rir, target_weight)
+                   VALUES (:set_id, :ex, :pos, :reps, :rir, :weight)""",
+                set_id=new_set["id"], ex=planned["exercise_id"], pos=planned["position"],
+                reps=planned["reps"], rir=planned["rir"],
+                weight=_target_weight(tx, lift, planned, estimates),
+            )
+    return row
+
 
 def apply_program_day(req):
     lift_id = path_id(req)
     body = req["body"]
     require_fields(body, "program_day_id")
     day_id = to_int(body["program_day_id"], "program_day_id")
-    me = req["athlete_id"]
+    me = req["coach_id"]
 
     def work(tx: Tx):
-        lift = own_lift(lift_id, me, tx)
-        readable_program_day(day_id, me, tx)
-
-        # Append after any sets already in the lift so positions don't collide.
-        max_pos = tx.query(
-            "SELECT COALESCE(MAX(position), 0) AS max_pos FROM workout.exercise_set WHERE lift_id = :id",
-            id=lift_id,
-        )[0]["max_pos"]
-        template_sets = tx.query(
-            """SELECT id FROM workout.program_exercise_set
-                WHERE program_lift_id = :id ORDER BY position, id""",
-            id=day_id,
-        )
-        for i, tset in enumerate(template_sets, start=1):
-            [new_set] = tx.query(
-                """INSERT INTO workout.exercise_set (lift_id, position)
-                   VALUES (:lift_id, :pos) RETURNING id""",
-                lift_id=lift_id,
-                pos=max_pos + i,
-            )
-            for tsub in tx.query(
-                """SELECT exercise_id, position, reps FROM workout.program_exercise_subset
-                    WHERE program_exercise_set_id = :id ORDER BY position, id""",
-                id=tset["id"],
-            ):
-                # Reps come from the plan; weight and RIR are left empty to fill in.
-                tx.query(
-                    """INSERT INTO workout.exercise_subset
-                         (exercise_set_id, exercise_id, position, reps, rir, weight)
-                       VALUES (:set_id, :ex, :pos, :reps, NULL, NULL)""",
-                    set_id=new_set["id"],
-                    ex=tsub["exercise_id"],
-                    pos=tsub["position"],
-                    reps=tsub["reps"],
-                )
-        return lift
+        return _apply(tx, own_lift(lift_id, me, tx), day_id, me)
 
     lift = transaction(work)
-    return respond(201, _lift_detail(lift))
+    return respond(201, _lift_detail(lift, me))
+
+
+# ---------- Performed work ----------
+
+def save_results(req):
+    """{subsets: [{id, reps, rir, weight}]}: what was performed, all saved or none.
+
+    Every id must belong to this lift. reps, rir and weight are each replaced (null clears).
+    """
+    lift_id = path_id(req)
+    me = req["coach_id"]
+    subsets = req["body"].get("subsets")
+    if not isinstance(subsets, list) or not subsets:
+        raise HttpError(400, "subsets must be a non-empty list")
+    if len(subsets) > MAX_RESULTS:
+        raise HttpError(400, f"At most {MAX_RESULTS} sets at a time")
+    results = []
+    for i, sub in enumerate(subsets):
+        if not isinstance(sub, dict) or not {"id", *RESULT_FIELDS} <= sub.keys():
+            raise HttpError(400, f"subsets[{i}] needs id, reps, rir and weight")
+        results.append({
+            "id": to_int(sub["id"], "id"),
+            **{f: optional(convert, sub[f], f) for f, convert in RESULT_FIELDS.items()},
+        })
+    if len({r["id"] for r in results}) != len(results):
+        raise HttpError(400, "Each set may appear only once")
+
+    def work(tx: Tx):
+        own_lift(lift_id, me, tx)
+        mine = {r["id"] for r in tx.query(
+            """SELECT sub.id FROM workout.exercise_set s
+                 JOIN workout.exercise_subset sub ON sub.exercise_set_id = s.id
+                WHERE s.lift_id = :id""",
+            id=lift_id,
+        )}
+        if any(r["id"] not in mine for r in results):
+            raise HttpError(404, "Subset not found")
+        for r in results:
+            tx.query(
+                "UPDATE workout.exercise_subset SET reps = :reps, rir = :rir, weight = :weight WHERE id = :id",
+                **r,
+            )
+
+    transaction(work)
+    return respond(200, _lift_detail(own_lift(lift_id, me), me))

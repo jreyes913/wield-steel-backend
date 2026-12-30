@@ -23,17 +23,27 @@ SERIALIZATION_FAILURE = "40001"  # DSQL optimistic-concurrency conflict -> retry
 UNIQUE_VIOLATION = "23505"
 UNDEFINED_TABLE = "42P01"
 
-# Copying a friend's program writes one row per day, set and subset in a single
-# transaction. DSQL limits the rows one transaction may change (3,000 at the time of
-# writing, index entries included), so refuse programs well under that.
-PROGRAM_COPY_ROW_LIMIT = 1000
-
 # API Gateway cuts an HTTP API request off after 30 seconds. DELETE /me stops after this
 # many and asks the caller to repeat it, so a big account never hits that wall mid-batch.
 DELETE_TIME_BUDGET_SECONDS = 20
-# Friendship rows deleted per transaction (each row also changes index entries).
-DELETE_FRIENDSHIP_BATCH = 200
+# Small rows (notes, assignments, group memberships) deleted per transaction. Each row also
+# changes index entries, and DSQL limits the rows one transaction can change (3,000).
+DELETE_ROW_BATCH = 200
 
-# At most this many attempts per athlete, per kind of action, in this many minutes (429 after).
+# At most this many attempts per coach, per kind of action, in this many minutes (429 after).
 RATE_LIMIT_MAX = 20
 RATE_LIMIT_WINDOW_MINUTES = 60
+
+# ---------- Roster numbers (src/roster.py) ----------
+SESSIONS_WINDOW_DAYS = 7        # "sessions in the last 7 days"
+MAIN_EXERCISE_DAYS = 56         # main exercise: logged on the most days in this window
+PERIOD_DAYS = 28                # trend compares the last 28 days with the 28 before; completion uses 28
+INACTIVE_DAYS = 10              # flag "inactive": no lift in this many days, or none ever
+DECLINING_PCT = -5.0            # flag "declining": trend at or below this
+LOW_COMPLETION_PCT = 80.0       # flag "low_completion": completion below this
+
+# A percentage of 1RM becomes a weight using the best estimate from this many days before the lift.
+E1RM_LOOKBACK_DAYS = 90
+
+# PUT /lifts/{id}/results saves in one transaction, so cap the sets it takes.
+MAX_RESULTS = 500
