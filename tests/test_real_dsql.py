@@ -136,7 +136,7 @@ def test_notes_groups_exports_and_deletes(real_db, make_coach, conn):
         assert count(conn, table) == 0, table
     add_athlete(coach, "Bob")
     assert coach.delete("/me", {"confirm": "DELETE"}) == (200, {"done": True})
-    for table in ("coach", "athlete", "program", "program_lift", "coach_group", "rate_limit"):
+    for table in ("coach", "athlete", "program", "program_lift", "coach_group", "request_limit"):
         assert count(conn, table) == 0, table
 
 
@@ -156,7 +156,7 @@ def everything(conn, tables):
     """Every row the coach holds, column by column."""
     return {
         t: sorted(conn.run(f"SELECT * FROM {SCHEMA}.{t}"), key=repr)
-        for t in tables if t not in ("deleted_item", "rate_limit")
+        for t in tables if t not in ("deleted_item", "rate_limit", "request_limit")
     }
 
 

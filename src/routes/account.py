@@ -123,8 +123,8 @@ def export_athlete(req):
     programs = query(
         """SELECT p.name, pa.assigned_at FROM workout.program_assignment pa
              JOIN workout.program p ON p.id = pa.program_id
-            WHERE pa.athlete_id = :a ORDER BY p.id""",
-        a=row["id"],
+            WHERE pa.athlete_id = :a AND p.coach_id = :me ORDER BY p.id""",
+        a=row["id"], me=req["coach_id"],
     )
     groups = [g["name"] for g in coach_groups(req["coach_id"]) if row["id"] in g["athlete_ids"]]
     return respond(200, {**_athlete_document(row), "assigned_programs": programs, "groups": groups})
@@ -185,7 +185,7 @@ def _delete_in_batches(me: int, deadline: float) -> bool:
     if time.monotonic() > deadline:
         return False
     # The attempt log (at most a few dozen rows, since old ones are purged on read).
-    query("DELETE FROM workout.rate_limit WHERE athlete_id = :me", me=me)
+    query("DELETE FROM workout.request_limit WHERE coach_id = :me", me=me)
     query("DELETE FROM workout.unit_conversion WHERE coach_id = :me", me=me)
     query("DELETE FROM workout.coach WHERE id = :me", me=me)
     return True

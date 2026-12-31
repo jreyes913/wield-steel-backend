@@ -57,6 +57,7 @@ CREATE TABLE workout.coach_group_member (group_id INTEGER, coach_id INTEGER, ath
 CREATE TABLE workout.unit_conversion (coach_id INTEGER PRIMARY KEY, to_unit TEXT NOT NULL, step TEXT NOT NULL,
   last_id INTEGER NOT NULL, started_at TEXT NOT NULL);
 CREATE TABLE workout.rate_limit (id INTEGER PRIMARY KEY AUTOINCREMENT, athlete_id INTEGER, action TEXT, created_at TEXT);
+CREATE TABLE workout.request_limit (id INTEGER PRIMARY KEY AUTOINCREMENT, coach_id INTEGER, action TEXT, created_at TEXT);
 CREATE TABLE workout.deleted_item (id TEXT PRIMARY KEY, coach_id INTEGER NOT NULL, athlete_id INTEGER,
   kind TEXT NOT NULL, data TEXT NOT NULL, deleted_at TEXT NOT NULL);
 INSERT INTO workout.muscle_group (id, name) VALUES (1, 'Chest');

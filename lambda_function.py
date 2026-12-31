@@ -117,7 +117,7 @@ CORS allows GET, POST, PUT and DELETE only, so don't add PATCH routes.
 Limits and logging
 ------------------
 Per coach, at most 20 attempts per hour (answered with 429) on POST /coach-groups. Attempts
-are rows in workout.rate_limit (see README). Every request logs one JSON line: event, method,
+are rows in workout.request_limit (see README). Every request logs one JSON line: event, method,
 route pattern, status, coach_id, duration_ms. Never bodies, emails or tokens.
 
 Notes on Aurora DSQL
@@ -130,7 +130,7 @@ Notes on Aurora DSQL
 Code layout (src/)
 ------------------
     app.py          handler: auth check, routing, rate limits, error handling, request log
-    throttle.py     per-coach attempt limits (workout.rate_limit)
+    throttle.py     per-coach attempt limits (workout.request_limit)
     logs.py         log_event(): one JSON object per log line
     routes/         one module per endpoint group, plus the ROUTES table
     undo.py         copies of what was deleted, kept 24 hours
