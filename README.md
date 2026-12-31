@@ -186,11 +186,11 @@ aws events put-targets --region $R --rule wield-steel-maintenance \
 ## Backups
 
 AWS Backup plan `wield-steel-daily` backs the production cluster up at 05:00 UTC and keeps 35 days in
-`wield-steel-vault`. Point-in-time recovery (35 days) is a second way back:
+`wield-steel-vault`. Point-in-time recovery (35 days) is a second way back (it needs a current AWS CLI):
 
 ```bash
 aws dsql update-cluster --region us-east-2 --identifier <cluster> \
-  --recovery-details recoveryPeriodInDays=35
+  --recovery-period-in-days 35
 aws dsql get-cluster --region us-east-2 --identifier <cluster> --query recoveryDetails
 ```
 
