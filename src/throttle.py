@@ -17,6 +17,7 @@ from .responses import HttpError
 THROTTLED = {
     ("POST", "/coach-groups"): "coach-group",
     ("POST", "/exports/program"): "export-program",
+    ("POST", "/exports/data"): "export-data",
 }
 
 

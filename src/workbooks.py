@@ -161,3 +161,70 @@ def program_workbook(athlete: str, program: str, unit: str, days: list[dict]) ->
         sheet.set_h_pagebreaks(breaks)
     book.close()
     return buffer.getvalue()
+
+
+# ---------- Training data workbook ----------
+
+# The tables and their columns are a contract: coaches' formulas and pivot tables name them.
+# Add a column only at the end; never rename, reorder or remove one.
+TABLES = {
+    "Athletes": ("tblAthletes", (
+        "athlete_id", "athlete_name", "first_name", "last_name", "date_of_birth", "gender",
+        "height_cm", "height_in", "archived")),
+    "Sessions": ("tblSessions", (
+        "session_id", "athlete_id", "athlete_name", "session_date", "program_name", "program_day_name",
+        "body_weight_kg", "body_weight_lb", "performed_entries")),
+    "Sets": ("tblSets", (
+        "entry_id", "set_id", "session_id", "athlete_id", "athlete_name", "session_date", "set_number",
+        "exercise_order", "exercise_id", "exercise_name", "muscle_group", "program_name",
+        "program_day_name", "reps", "rir", "weight_kg", "weight_lb", "target_reps", "target_rir",
+        "target_weight_kg", "target_weight_lb")),
+    "Body weight": ("tblBodyWeight", (
+        "session_id", "athlete_id", "athlete_name", "session_date", "body_weight_kg", "body_weight_lb")),
+}
+_DATES = {"date_of_birth", "session_date"}
+_WIDE = {"athlete_name", "exercise_name", "program_name", "program_day_name", "muscle_group"}
+
+
+def data_workbook(about: list[tuple[str, str]], data: dict[str, list[dict]]) -> bytes:
+    """A "Read me" sheet of (label, text), then one named table per sheet of TABLES.
+
+    data holds a list of rows, keyed by column, for each sheet. None leaves a cell empty.
+    """
+    buffer = io.BytesIO()
+    book = new_workbook(buffer)
+    bold = book.add_format({"bold": True})
+    day = book.add_format({"num_format": "yyyy-mm-dd"})
+    wrap = book.add_format({"text_wrap": True, "valign": "top"})
+
+    notes = book.add_worksheet("Read me")
+    notes.set_column(0, 0, 22, wrap)
+    notes.set_column(1, 1, 90, wrap)
+    for row, (label, text) in enumerate(about):
+        notes.write_string(row, 0, clean(label), bold)
+        notes.write_string(row, 1, clean(text), wrap)
+
+    for title, (name, columns) in TABLES.items():
+        sheet = book.add_worksheet(title)
+        rows = data[title]
+        for column, header in enumerate(columns):
+            sheet.set_column(column, column, 24 if header in _WIDE else max(len(header) + 4, 12))
+        # A table needs a row under its headings, even an empty one.
+        sheet.add_table(0, 0, max(len(rows), 1), len(columns) - 1,
+                        {"name": name, "columns": [{"header": c} for c in columns]})
+        sheet.freeze_panes(1, 0)
+        for r, values in enumerate(rows, 1):
+            for c, column in enumerate(columns):
+                value = values[column]
+                if value is None:
+                    continue
+                if isinstance(value, bool):
+                    sheet.write_boolean(r, c, value)
+                elif isinstance(value, str):
+                    sheet.write_string(r, c, clean(value))
+                elif column in _DATES:
+                    sheet.write_datetime(r, c, value, day)
+                else:
+                    sheet.write_number(r, c, value)
+    book.close()
+    return buffer.getvalue()

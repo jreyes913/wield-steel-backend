@@ -71,6 +71,8 @@ Excel files. Each answers {filename, content_type, data: base64}. A coach needs 
     POST   /exports/program             {program_id, athlete_ids, today}  one workbook per
                                         athlete (several in a .zip), plus missing: the % 1RM
                                         weights left blank for lack of an estimate
+    POST   /exports/data                {athlete_ids, start, end, today?}  flat named tables of
+                                        performed sets, sessions, athletes and body weight
 
 Reference data (shared by everyone)
     GET    /muscle-groups
