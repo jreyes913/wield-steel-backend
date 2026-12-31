@@ -27,6 +27,8 @@ DELETE_TIME_BUDGET_SECONDS = 20
 # Small rows (notes, assignments, group memberships) deleted per transaction. Each row also
 # changes index entries, and DSQL limits the rows one transaction can change (3,000).
 DELETE_ROW_BATCH = 200
+# The scheduled upkeep stops after this many seconds and leaves the rest for its next run.
+MAINTENANCE_TIME_BUDGET_SECONDS = 20
 
 # At most this many attempts per coach, per kind of action, in this many minutes (429 after).
 RATE_LIMIT_MAX = 20
