@@ -67,6 +67,11 @@ Undo. Every DELETE below, and DELETE /notes/{id}, answers {deleted, undo_id}.
                                         unknown, used or not yours; 409 if it can't go back.
                                         Deleting an athlete or account can't be undone
 
+Excel files. Each answers {filename, content_type, data: base64}. A coach needs a unit first.
+    POST   /exports/program             {program_id, athlete_ids, today}  one workbook per
+                                        athlete (several in a .zip), plus missing: the % 1RM
+                                        weights left blank for lack of an estimate
+
 Reference data (shared by everyone)
     GET    /muscle-groups
     GET    /exercises

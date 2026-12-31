@@ -32,6 +32,8 @@ MAINTENANCE_TIME_BUDGET_SECONDS = 20
 
 # At most this many attempts per coach, per kind of action, in this many minutes (429 after).
 RATE_LIMIT_MAX = 20
+# Higher for exports: a coach may make one sheet per athlete.
+RATE_LIMITS = {"export-program": 60, "export-data": 60}
 RATE_LIMIT_WINDOW_MINUTES = 60
 
 # ---------- Roster numbers (src/roster.py) ----------
@@ -47,3 +49,12 @@ E1RM_LOOKBACK_DAYS = 90
 
 # PUT /lifts/{id}/results saves in one transaction, so cap the sets it takes.
 MAX_RESULTS = 500
+
+# A weight worked out from a percentage of 1RM is rounded to this, by the coach's unit.
+LOAD_STEP = {"kg": 2.5, "lb": 5.0}
+
+# ---------- Excel exports ----------
+EXPORT_MAX_ATHLETES = 50        # program workbooks in one request
+EXPORT_MAX_ROWS = 25_000        # rows of sets in one request, to finish well inside 30 seconds
+# Lambda's response limit is 6 MB and the file travels as base64 inside JSON.
+EXPORT_MAX_BASE64 = 5_500_000
