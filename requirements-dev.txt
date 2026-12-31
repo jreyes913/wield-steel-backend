@@ -1,3 +1,5 @@
 pytest==8.4.2
 # Tests open the generated workbooks with it.
 openpyxl==3.1.5
+# Lets boto3 use the `aws login` sign-in (scripts/add_coach.py).
+awscrt==0.36.0

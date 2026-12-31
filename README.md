@@ -35,19 +35,15 @@ Signing in never creates a coach. A Cognito user with no `workout.coach` row get
 
 ### Adding a coach
 
-Create their Cognito user (sign-up is admin-only), find its `sub`, then in the DSQL query editor
-pick an id no coach uses yet and insert the row:
+Sign-up is admin-only. This creates the Cognito sign-in (which emails the invitation) and the
+`workout.coach` row. It is a dry run until you add `--apply`, and safe to run again after a failure.
 
 ```bash
-aws cognito-idp admin-get-user --user-pool-id <pool> --username <user> \
-  --query "UserAttributes[?Name=='sub'].Value" --output text
+python -m scripts.add_coach --env staging --email <email> --first <first> --last <last>
 ```
 
-```sql
-SELECT id FROM workout.coach ORDER BY id;          -- ids already taken
-INSERT INTO workout.coach (id, cognito_sub, first_name, last_name)
-VALUES (<unused id>, '<sub>', 'First', 'Last');
-```
+`--resend` sends the invitation again; invitations expire after 7 days, and Cognito refuses once
+they have signed in.
 
 ## Data
 
@@ -190,11 +186,11 @@ aws events put-targets --region $R --rule wield-steel-maintenance \
 ## Backups
 
 AWS Backup plan `wield-steel-daily` backs the production cluster up at 05:00 UTC and keeps 35 days in
-`wield-steel-vault`. Point-in-time recovery (35 days) is a second way back:
+`wield-steel-vault`. Point-in-time recovery (35 days) is a second way back (it needs a current AWS CLI):
 
 ```bash
 aws dsql update-cluster --region us-east-2 --identifier <cluster> \
-  --recovery-details recoveryPeriodInDays=35
+  --recovery-period-in-days 35
 aws dsql get-cluster --region us-east-2 --identifier <cluster> --query recoveryDetails
 ```
 
@@ -234,6 +230,41 @@ logs). The user pool calls it to write the email a new coach gets from `admin-cr
 aws lambda update-function-code --region us-east-2 --function-name custom-email-invite \
   --zip-file fileb:///tmp/invite.zip
 ```
+
+## Releasing and rolling back
+
+Additions ship backend first; removals ship frontend first, and the backend removal waits one
+release, because an open tab keeps running the old frontend.
+
+1. Run the new files in `migrations/`, one statement per transaction, before the code that needs them.
+2. Staging: `FUNCTION_NAME=wield-steel-backend-staging ./deploy.sh`, and try it with made-up data.
+3. Production: `./deploy.sh`, then tag what you deployed: `git tag release-$(date +%F) && git push --tags`
+   (add `.2` for a second release in a day).
+
+**Roll back the backend:** `git checkout <last good tag> && ./deploy.sh`.
+**Roll back the frontend** (in its repository): `git revert <commit> && git push`, or redeploy an old
+build in the Amplify console. Neither undoes environment variables, IAM, Lambda settings, schema or data.
+
+## Restoring from a backup
+
+This has not been run yet. It creates a cluster holding real personal data, so delete it afterwards.
+
+```bash
+R=us-east-2
+aws backup list-recovery-points-by-backup-vault --region $R --backup-vault-name wield-steel-vault \
+  --query 'RecoveryPoints[].[CreationDate,Status,RecoveryPointArn]' --output text
+aws backup start-restore-job --region $R --recovery-point-arn <arn> \
+  --iam-role-arn arn:aws:iam::<account>:role/wield-steel-backup-role \
+  --metadata '{"regionalConfig":"[{\"region\":\"us-east-2\",\"isDeletionProtectionEnabled\":false}]"}'
+aws backup describe-restore-job --region $R --restore-job-id <id>   # until COMPLETED
+python -m scripts.check_schema  <new-id>.dsql.us-east-2.on.aws      # expect: no differences
+python -m scripts.check_orphans <new-id>.dsql.us-east-2.on.aws      # expect: all 0
+# compare table row counts with production, then:
+aws dsql delete-cluster --region $R --identifier <new-id>
+```
+
+Nothing uses the restored cluster unless `DSQL_ENDPOINT` is changed. A point-in-time restore uses
+`aws dsql create-cluster --source` instead.
 
 ## Database checks
 
