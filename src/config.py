@@ -36,13 +36,8 @@ RATE_LIMIT_MAX = 20
 RATE_LIMITS = {"export-program": 60, "export-data": 60}
 RATE_LIMIT_WINDOW_MINUTES = 60
 
-# ---------- Roster numbers (src/roster.py) ----------
-SESSIONS_WINDOW_DAYS = 7        # "sessions in the last 7 days"
-MAIN_EXERCISE_DAYS = 56         # main exercise: logged on the most days in this window
-PERIOD_DAYS = 28                # trend compares the last 28 days with the 28 before; completion uses 28
-INACTIVE_DAYS = 10              # flag "inactive": no lift in this many days, or none ever
-DECLINING_PCT = -5.0            # flag "declining": trend at or below this
-LOW_COMPLETION_PCT = 80.0       # flag "low_completion": completion below this
+# Flag "inactive" on the roster: no lift in this many days, or none ever.
+INACTIVE_DAYS = 10
 
 # A percentage of 1RM becomes a weight using the best estimate from this many days before the lift.
 E1RM_LOOKBACK_DAYS = 90

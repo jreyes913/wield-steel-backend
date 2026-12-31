@@ -10,11 +10,11 @@ import time
 from datetime import date, datetime, timezone
 
 from ..auth import own_athlete
-from ..config import DELETE_TIME_BUDGET_SECONDS, MAIN_EXERCISE_DAYS
+from ..config import DELETE_TIME_BUDGET_SECONDS
 from ..db import query
 from ..deletion import delete_athlete_data
 from ..responses import HttpError, respond
-from ..roster import athlete_stats, days_ago, recent_bests
+from ..roster import athlete_stats
 from ..rows import display_name, update_row
 from ..validation import (
     not_negative, optional, path_id, require_fields, to_bool, to_date, to_int, to_name, to_text,
@@ -27,18 +27,6 @@ ATHLETE_FIELDS = {
     "gender":     (to_name, False),
     "height":     (not_negative(to_int), False),
 }
-
-# Subset rows as src/roster.py wants them, plus athlete_id.
-_STATS_SUBSETS = """
-    SELECT l.athlete_id, l.id AS lift_id, l.date, sub.exercise_id, e.name AS exercise_name,
-           sub.reps, sub.rir, sub.weight, sub.target_reps
-      FROM workout.athlete a
-      JOIN workout.lift l ON l.athlete_id = a.id
-      JOIN workout.exercise_set s ON s.lift_id = l.id
-      JOIN workout.exercise_subset sub ON sub.exercise_set_id = s.id
-      JOIN workout.exercise e ON e.id = sub.exercise_id
-"""
-
 
 def public_athlete(row: dict) -> dict:
     """An athlete as the API returns them."""
@@ -97,27 +85,14 @@ def create_athlete(req):
 
 
 def get_athlete(req):
-    """One athlete with their key numbers and recent bests."""
+    """One athlete with when they last trained."""
     athlete = own_athlete(path_id(req), req["coach_id"])
     today = today_of(req)
     [last] = query(
         "SELECT MAX(date) AS last FROM workout.lift WHERE athlete_id = :a AND date <= :today",
         a=athlete["id"], today=today,
     )
-    start = days_ago(today, MAIN_EXERCISE_DAYS)
-    lift_dates = [r["date"] for r in query(
-        "SELECT date FROM workout.lift WHERE athlete_id = :a AND date >= :start AND date <= :today",
-        a=athlete["id"], start=start, today=today,
-    )]
-    rows = query(
-        _STATS_SUBSETS + " WHERE a.id = :a AND l.date >= :start AND l.date <= :today",
-        a=athlete["id"], start=start, today=today,
-    )
-    return respond(200, {
-        **public_athlete(athlete),
-        "stats": athlete_stats(today, last["last"], lift_dates, rows),
-        "recent_bests": recent_bests(today, rows),
-    })
+    return respond(200, {**public_athlete(athlete), "stats": athlete_stats(today, last["last"])})
 
 
 def update_athlete(req):
@@ -164,7 +139,6 @@ def roster(req):
     """One entry per active athlete, flagged athletes first, from a fixed number of queries."""
     me = req["coach_id"]
     today = today_of(req)
-    start = days_ago(today, MAIN_EXERCISE_DAYS)
     athletes = query(
         """SELECT id, first_name, last_name, dob, gender, height, archived_at
              FROM workout.athlete WHERE coach_id = :me AND archived_at IS NULL""",
@@ -177,27 +151,8 @@ def roster(req):
             GROUP BY l.athlete_id""",
         me=me, today=today,
     )}
-    lift_dates: dict[int, list] = {}
-    for r in query(
-        """SELECT l.athlete_id, l.date FROM workout.athlete a
-             JOIN workout.lift l ON l.athlete_id = a.id
-            WHERE a.coach_id = :me AND a.archived_at IS NULL AND l.date >= :start AND l.date <= :today""",
-        me=me, start=start, today=today,
-    ):
-        lift_dates.setdefault(r["athlete_id"], []).append(r["date"])
-    subsets: dict[int, list] = {}
-    for r in query(
-        _STATS_SUBSETS + """ WHERE a.coach_id = :me AND a.archived_at IS NULL
-                               AND l.date >= :start AND l.date <= :today""",
-        me=me, start=start, today=today,
-    ):
-        subsets.setdefault(r["athlete_id"], []).append(r)
-
     out = [
-        {
-            "athlete": public_athlete(a),
-            "stats": athlete_stats(today, last.get(a["id"]), lift_dates.get(a["id"], []), subsets.get(a["id"], [])),
-        }
+        {"athlete": public_athlete(a), "stats": athlete_stats(today, last.get(a["id"]))}
         for a in athletes
     ]
     out.sort(key=lambda e: (not e["stats"]["flags"], _by_name(e["athlete"])))

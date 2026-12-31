@@ -27,7 +27,8 @@ def test_apply_puts_the_plan_in_targets_and_leaves_results_empty(make_coach):
         assert (sub["target_reps"], sub["target_rir"], sub["target_weight"]) == (5, 2, 200)
         assert (sub["reps"], sub["rir"], sub["weight"]) == (None, None, None)
     # Unfinished sets don't count as done anywhere.
-    assert ok(coach.get(f"/athletes/{athlete}/progress/strength", query={"exercise_id": "1"}))["sets"] == []
+    day_range = {"start": "2000-01-01", "end": "2100-01-01"}
+    assert coach.post("/exports/data", {"athlete_ids": [athlete], **day_range})[0] == 409
 
 
 def test_targets_do_not_follow_the_program(make_coach):
