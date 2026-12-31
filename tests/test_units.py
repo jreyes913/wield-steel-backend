@@ -11,7 +11,8 @@ def test_weight_unit_is_unset_until_chosen(make_coach, sql):
     assert ok(coach.put("/me", {"weight_unit": "lb"}))["weight_unit"] == "lb"
     assert ok(coach.get("/me/export"))["coach"]["weight_unit"] == "lb"
     assert ok(coach.put("/me", {"first_name": "Sam"}))["weight_unit"] == "lb"
-    assert ok(coach.put("/me", {"weight_unit": None}))["weight_unit"] is None
+    assert coach.put("/me", {"weight_unit": None})[0] == 409
+    assert coach.put("/me", {"weight_unit": "kg"})[0] == 409
 
 
 @pytest.mark.parametrize("value", ["KG", "stone", "", 1, True, ["kg"]])
@@ -22,12 +23,11 @@ def test_other_units_are_refused(make_coach, value):
     assert ok(coach.get("/me"))["weight_unit"] is None
 
 
-def test_choosing_a_unit_changes_no_number(make_coach):
+def test_choosing_a_first_unit_changes_no_number(make_coach):
     coach = make_coach()
     athlete = add_athlete(coach, "Ann", height=64)
     lift = add_lift(coach, athlete, body_weight=80.5)
     before = ok(coach.get(f"/lifts/{lift}"))
-    ok(coach.put("/me", {"weight_unit": "kg"}))
     ok(coach.put("/me", {"weight_unit": "lb"}))
     assert ok(coach.get(f"/lifts/{lift}")) == before
     assert ok(coach.get(f"/athletes/{athlete}"))["height"] == 64

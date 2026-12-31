@@ -186,6 +186,7 @@ def _delete_in_batches(me: int, deadline: float) -> bool:
         return False
     # The attempt log (at most a few dozen rows, since old ones are purged on read).
     query("DELETE FROM workout.rate_limit WHERE athlete_id = :me", me=me)
+    query("DELETE FROM workout.unit_conversion WHERE coach_id = :me", me=me)
     query("DELETE FROM workout.coach WHERE id = :me", me=me)
     return True
 

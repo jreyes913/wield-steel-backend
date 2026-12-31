@@ -204,3 +204,19 @@ def test_decimal_body_weight_and_unit(real_db, make_coach):
     assert coach.put(f"/lifts/{lift}", {"body_weight": -1})[0] == 400
     assert ok(coach.put("/me", {"weight_unit": "lb"}))["weight_unit"] == "lb"
     assert coach.put("/me", {"weight_unit": "st"})[0] == 400
+
+
+def test_converting_more_rows_than_one_transaction_holds(real_db, make_coach, conn):
+    coach = make_coach()
+    athlete = add_athlete(coach, height=73)
+    lift = add_lift(coach, athlete, body_weight=181.5)
+    set_id = conn.run(f"SELECT id FROM {SCHEMA}.exercise_set")[0][0]
+    for start in range(0, 3500, 500):
+        conn.run(f"""INSERT INTO {SCHEMA}.exercise_subset (exercise_set_id, exercise_id, position, reps, weight)
+                     SELECT {set_id}, 1, n, 5, 225 FROM generate_series({start + 2}, {start + 501}) AS n""")
+    ok(coach.put("/me", {"weight_unit": "lb"}))
+    while coach.post("/me/weight-unit", {"to": "kg", "convert": True})[0] == 202:
+        pass
+    [row] = conn.run(f"SELECT COUNT(*), MIN(weight), MAX(weight) FROM {SCHEMA}.exercise_subset")
+    assert row[0] == 3501 and row[1] == row[2]
+    assert ok(coach.get(f"/lifts/{lift}"))["body_weight"] == 82.327

@@ -6,7 +6,7 @@ import hmac
 import logging
 import time
 
-from . import config, maintenance, throttle
+from . import config, conversion, maintenance, throttle
 from .auth import claims_from_event, current_coach_id
 from .db import pg_code
 from .logs import log_event
@@ -34,6 +34,7 @@ def _dispatch(event: dict, method: str, path: str, seen: dict) -> dict:
                 coach_id = current_coach_id(claims)
                 seen["coach_id"] = coach_id
                 body = parse_body(event)
+                conversion.guard(coach_id, method, pattern, body)
                 action = throttle.action_for(method, pattern)
                 if action:
                     throttle.check(coach_id, action)  # 429 when over the limit
