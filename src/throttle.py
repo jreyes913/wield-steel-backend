@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from .config import RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MINUTES
+from .config import RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MINUTES, RATE_LIMITS
 from .db import query
 from .responses import HttpError
 
 # (method, route pattern) -> action name.
 THROTTLED = {
     ("POST", "/coach-groups"): "coach-group",
+    ("POST", "/exports/program"): "export-program",
 }
 
 
@@ -37,7 +38,7 @@ def check(coach_id: int, action: str) -> None:
         "SELECT COUNT(*) AS n FROM workout.request_limit WHERE coach_id = :me AND action = :action",
         me=coach_id, action=action,
     )
-    if row["n"] >= RATE_LIMIT_MAX:
+    if row["n"] >= RATE_LIMITS.get(action, RATE_LIMIT_MAX):
         raise HttpError(429, "Too many attempts. Please try again later.")
     query(
         "INSERT INTO workout.request_limit (coach_id, action, created_at) VALUES (:me, :action, now())",

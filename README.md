@@ -86,6 +86,13 @@ converted twice. Other changes are refused until it finishes, and undo copies ar
 and files already downloaded keep the old unit. Schema changes are in `migrations/`; run them before
 deploying the code that needs them.
 
+## Excel exports
+
+`src/routes/exports.py` chooses the data and checks ownership (every athlete id, before anything is
+read); `src/workbooks.py` writes the files with XlsxWriter. Files travel as base64 inside JSON, so no
+API or CORS setting is involved. Limits are in `src/config.py`. A % of 1RM is turned into a weight by
+`src/estimates.py`, shared with applying a program day, and rounded to 2.5 kg or 5 lb.
+
 ## Undo
 
 Each delete route copies the rows into `deleted_item` in the same transaction as the delete

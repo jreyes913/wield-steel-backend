@@ -7,14 +7,14 @@ applied; later changes to the program never touch them.
 
 from __future__ import annotations
 
-from datetime import timedelta
-
 from ..auth import own_athlete, own_lift, own_program_day, own_set, own_subset
 from ..cascade import delete_lift_tree, delete_set_tree
-from ..config import E1RM_LOOKBACK_DAYS, MAX_RESULTS
+from ..config import MAX_RESULTS
+from ..conversion import current_unit
 from ..db import Tx, query, transaction
+from ..estimates import load_from_percent, recent_estimates
 from ..responses import HttpError, respond
-from ..roster import as_date, best_e1rm
+from ..roster import as_date
 from ..rows import assert_exists, display_name, public_lift, update_row
 from ..undo import lift_rows, rows_of, save_copy, set_rows
 from ..validation import (
@@ -291,26 +291,14 @@ def delete_subset(req):
 
 # ---------- Planned work: apply a program day ----------
 
-def _target_weight(tx: Tx, lift: dict, planned: dict, cache: dict) -> float | None:
+def _target_weight(tx: Tx, lift: dict, planned: dict, unit: str | None, cache: dict) -> float | None:
     """The plan's weight, or its share of the best estimated 1RM before the lift's date."""
     if planned["percent_1rm"] is None:
         return planned["weight"]
-    exercise_id = planned["exercise_id"]
-    if exercise_id not in cache:
-        day = as_date(lift["date"])
-        cache[exercise_id] = best_e1rm(tx.query(
-            """SELECT sub.weight, sub.reps, sub.rir FROM workout.lift l
-                 JOIN workout.exercise_set s ON s.lift_id = l.id
-                 JOIN workout.exercise_subset sub ON sub.exercise_set_id = s.id
-                WHERE l.athlete_id = :a AND sub.exercise_id = :ex
-                  AND l.date >= :start AND l.date < :day
-                  AND sub.weight IS NOT NULL AND sub.reps IS NOT NULL""",
-            a=lift["athlete_id"], ex=exercise_id,
-            start=day - timedelta(days=E1RM_LOOKBACK_DAYS), day=day,
-        ))
-    if cache[exercise_id] is None:
-        return None  # no estimate: leave the weight to the coach
-    return round(cache[exercise_id] * planned["percent_1rm"] / 100, 2)
+    if not cache:
+        cache["estimates"] = recent_estimates(tx.query, lift["athlete_id"], as_date(lift["date"]))
+    estimate = cache["estimates"].get(planned["exercise_id"])
+    return load_from_percent(estimate, planned["percent_1rm"], unit)  # None: left to the coach
 
 
 def _apply(tx: Tx, lift: dict, day_id: int, me: int) -> dict:
@@ -330,6 +318,7 @@ def _apply(tx: Tx, lift: dict, day_id: int, me: int) -> dict:
         id=lift["id"],
     )[0]["max_pos"]
     estimates: dict = {}
+    unit = current_unit(me, tx)
     for template in tx.query(
         "SELECT id FROM workout.program_exercise_set WHERE program_lift_id = :id ORDER BY position, id",
         id=day_id,
@@ -351,7 +340,7 @@ def _apply(tx: Tx, lift: dict, day_id: int, me: int) -> dict:
                    VALUES (:set_id, :ex, :pos, :reps, :rir, :weight)""",
                 set_id=new_set["id"], ex=planned["exercise_id"], pos=planned["position"],
                 reps=planned["reps"], rir=planned["rir"],
-                weight=_target_weight(tx, lift, planned, estimates),
+                weight=_target_weight(tx, lift, planned, unit, estimates),
             )
     return row
 
