@@ -141,22 +141,10 @@ change the CloudFront header, then set `ORIGIN_SECRET_REQUIRED=true` again.
 
 ## Limits, logging and monitoring
 
-**Rate limit table.**
-
-```sql
-CREATE TABLE workout.rate_limit (
-  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  athlete_id bigint NOT NULL,
-  action     text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX ASYNC rate_limit_lookup ON workout.rate_limit (athlete_id, action, created_at);
-```
-
-`athlete_id` holds the coach's id (the column is from before the app was coach-only). Only
-`POST /coach-groups` is limited. Old rows are deleted whenever that
-coach's counter is read; DSQL has no TTL. Limits are in `src/config.py`
-(`RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MINUTES`).
+**Rate limit.** Attempts are rows in `workout.request_limit` (`migrations/002_request_limit.sql`).
+Old rows are deleted whenever that coach's counter is read, and by the nightly upkeep; DSQL has no
+TTL. Which routes are limited is in `src/throttle.py`, and the limits in `src/config.py`. The older
+`rate_limit` table is no longer written, and can be dropped in a later release.
 
 **Logs.** Each request writes `{"event":"request","method","route","status","coach_id",
 "duration_ms"}` (route is the pattern, such as `/lifts/{id}`). A failed database connection

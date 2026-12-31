@@ -27,7 +27,8 @@ def run() -> dict:
     done = True
     for table, column, age in (
         ("deleted_item", "deleted_at", timedelta(hours=COPY_HOURS)),
-        ("rate_limit", "created_at", timedelta(minutes=RATE_LIMIT_WINDOW_MINUTES)),
+        ("request_limit", "created_at", timedelta(minutes=RATE_LIMIT_WINDOW_MINUTES)),
+        ("rate_limit", "created_at", timedelta(minutes=RATE_LIMIT_WINDOW_MINUTES)),  # until dropped
     ):
         done = delete_in_batches(
             f"SELECT id FROM workout.{table} WHERE {column} < :cutoff",

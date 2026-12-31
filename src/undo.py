@@ -60,8 +60,11 @@ def program_set_rows(tx: Tx, set_ids: list[int]) -> dict:
 
 def lift_rows(tx: Tx, lift_id: int) -> tuple[dict, list[int]]:
     """A session's rows, and the ids of the notes on it (they stay, but lose the link)."""
+    lift = rows_of(tx, "lift", "id", lift_id)
+    for row in lift:
+        row.pop("body_weight", None)  # unused and due to be dropped; a copy mustn't need it
     rows = {
-        "lift": rows_of(tx, "lift", "id", lift_id),
+        "lift": lift,
         "exercise_set": rows_of(tx, "exercise_set", "lift_id", lift_id),
         "exercise_subset": tx.query(
             """SELECT sub.* FROM workout.exercise_subset sub
