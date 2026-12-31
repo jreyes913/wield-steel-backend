@@ -8,7 +8,16 @@ from datetime import date, timedelta
 from typing import Callable
 
 from .config import E1RM_LOOKBACK_DAYS, LOAD_STEP
-from .roster import best_e1rm
+from .strength import estimate_1rm
+
+
+def best_e1rm(rows: list[dict]) -> float | None:
+    """The highest estimate from these sets; None if none of them gives one."""
+    estimates = [
+        estimate_1rm(float(r["weight"]), int(r["reps"]), r["rir"])
+        for r in rows if r["weight"] is not None and r["reps"] is not None
+    ]
+    return max((e for e in estimates if e is not None), default=None)
 
 
 def recent_estimates(run: Callable, athlete_id: int, day: date) -> dict[int, float]:

@@ -87,8 +87,7 @@ def test_another_coach_gets_404_on_every_route_that_takes_an_id(make_coach, sql)
             continue
         prefix = re.match(r"/[a-z-]+", pattern).group()
         path = pattern.replace("{id}", str(ids[PREFIXES[prefix]]))
-        query = {"exercise_id": "1"} if pattern.endswith("/strength") else None
-        code, body = other.call(method, path, BODIES.get((method, pattern)), query=query)
+        code, body = other.call(method, path, BODIES.get((method, pattern)))
         assert code == 404, (method, pattern, code, body)
         checked += 1
     assert checked == sum("{id}" in r[3] for r in ROUTES) > 30

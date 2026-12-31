@@ -39,7 +39,6 @@ def test_body_weight_takes_decimals_everywhere(make_coach, sql):
     lift = add_lift(coach, athlete, body_weight=80.5)
     assert ok(coach.get(f"/lifts/{lift}"))["body_weight"] == 80.5
     assert ok(coach.get(f"/athletes/{athlete}/lifts"))[0]["body_weight"] == 80.5
-    assert ok(coach.get(f"/athletes/{athlete}/progress/body-weight"))[0]["body_weight"] == 80.5
     assert ok(coach.get(f"/athletes/{athlete}/export"))["lifts"][0]["body_weight"] == 80.5
     assert ok(coach.put(f"/lifts/{lift}", {"body_weight": "81.25"}))["body_weight"] == 81.25
     assert "body_weight_decimal" not in ok(coach.get(f"/lifts/{lift}"))

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import account, athletes, exports, groups, lifts, notes, profile, programs, progress, reference, undo
+from . import account, athletes, exports, groups, lifts, notes, profile, programs, reference, undo
 
 
 def _compile(pattern: str) -> re.Pattern:
@@ -37,8 +37,6 @@ _ROUTES = [
     ("GET",    "/athletes/{id}/lifts",        lifts.list_athlete_lifts),
     ("POST",   "/athletes/{id}/lifts",        lifts.create_lift),
     ("GET",    "/athletes/{id}/programs",     programs.list_athlete_programs),
-    ("GET",    "/athletes/{id}/progress/body-weight", progress.progress_body_weight),
-    ("GET",    "/athletes/{id}/progress/strength",    progress.progress_strength),
     ("GET",    "/athletes/{id}/notes",        notes.list_notes),
     ("POST",   "/athletes/{id}/notes",        notes.create_note),
     ("PUT",    "/notes/{id}",                 notes.update_note),

@@ -74,9 +74,8 @@ leaves `reps`, `rir` and `weight` empty, so an unfinished set never counts as do
 of 1RM becomes a weight using the athlete's best estimated 1RM in the 90 days before the lift
 (empty if there is none). Later program edits never change a logged lift.
 
-**Roster numbers** are worked out in `src/roster.py` (no database access) from a fixed number of
-queries. Thresholds are in `src/config.py`. Completion can't see sessions that were skipped
-entirely, because programs have no schedule.
+**The roster** shows each athlete's last session and flags anyone with none in 10 days
+(`src/roster.py`, `INACTIVE_DAYS` in `src/config.py`), from a fixed number of queries.
 
 ## Changing the weight unit
 
@@ -256,7 +255,7 @@ python -m pytest
 The tests call the real Lambda handler against an in-memory SQLite database that stands in for
 DSQL (`tests/conftest.py` replaces only `get_conn()`), so they need no AWS access and never touch
 the `workout` schema. They cover sign-in without a coach row, another coach's ids on every route,
-planned and performed work, the roster numbers, units, undo, deletion and export and rate limits.
+planned and performed work, the roster, units, undo, deletion and export and rate limits.
 SQLite is not DSQL, so `tests/test_real_dsql.py` runs the main flows against a real cluster. It is skipped unless both variables are set:
 
 ```bash
