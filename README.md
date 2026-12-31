@@ -12,6 +12,7 @@ See the docstring at the top of `lambda_function.py` for the endpoint list.
 - `requirements-dev.txt` — test-only dependencies (`pytest`); never bundled
 - `tests/` — pytest suite
 - `invite_email/` — the Lambda that writes the coach invitation (see "Invitation email")
+- `scripts/` — run by hand; not deployed
 - `deploy.sh` — builds `build/wield-steel-backend.zip` and uploads it to Lambda
 
 ## Deploy
@@ -226,6 +227,15 @@ logs). The user pool calls it to write the email a new coach gets from `admin-cr
 (cd invite_email && zip -q /tmp/invite.zip lambda_function.py)
 aws lambda update-function-code --region us-east-2 --function-name custom-email-invite \
   --zip-file fileb:///tmp/invite.zip
+```
+
+## Database checks
+
+Both only read (`BEGIN READ ONLY`, SELECT only) and print no personal data. They need `aws login`.
+
+```bash
+python -m scripts.check_schema  <cluster>.dsql.us-east-2.on.aws   # schema against tests/dsql_schema.sql
+python -m scripts.check_orphans <cluster>.dsql.us-east-2.on.aws   # rows whose parent is missing
 ```
 
 ## Running the tests
