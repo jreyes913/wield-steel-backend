@@ -6,7 +6,7 @@ import hmac
 import logging
 import time
 
-from . import config, throttle
+from . import config, maintenance, throttle
 from .auth import claims_from_event, current_coach_id
 from .db import pg_code
 from .logs import log_event
@@ -70,6 +70,9 @@ def _from_cloudfront(event: dict) -> bool:
 
 
 def handler(event, context):
+    if event.get("source") == maintenance.EVENT_SOURCE:
+        return maintenance.run()
+
     method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
     path = event.get("rawPath", "/")
 

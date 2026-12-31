@@ -21,6 +21,9 @@ signed-in coach's own athletes, programs, groups and notes; anything else is 404
 aren't revealed. A signed-in user with no coach row gets 403 and nothing is created for them
 (coaches are added by hand, see README).
 
+It is also run on a schedule by EventBridge with {"source": "wield-steel.maintenance"}, which
+is not an API request (src/maintenance.py).
+
 Endpoints
 ---------
 Coach

@@ -81,8 +81,8 @@ entirely, because programs have no schedule.
 
 Each delete route copies the rows into `deleted_item` in the same transaction as the delete
 (`src/undo.py`), and `POST /undo/{undo_id}` inserts them again with their original ids. A copy
-lasts 24 hours: older ones are refused, and are erased when that coach next deletes something,
-because DSQL has no expiry. Deleting an athlete erases every copy holding their data (and takes
+lasts 24 hours: older ones are refused, and are erased when that coach next deletes something
+and by the nightly upkeep, because DSQL has no expiry. Deleting an athlete erases every copy holding their data (and takes
 them out of copied programs and groups); deleting an account erases all of the coach's copies.
 
 A transaction may change about 3,000 rows. A session or program of 1,000 sets deletes and restores
@@ -163,6 +163,43 @@ name, role `wield-steel-waf-metric-role`) copies the previous 5-minute total int
 in 5 minutes, a placeholder threshold) emails the alerts topic. Update the code with
 `zip f.zip waf_blocked_requests.py` and `aws lambda update-function-code`; `deploy.sh` does not
 touch it. It only reads us-east-1 and creates nothing there.
+
+**Nightly upkeep.** An EventBridge rule invokes the backend Lambda every 5 minutes from 04:00 to
+05:55 UTC with `{"source": "wield-steel.maintenance"}` (`src/maintenance.py`). It erases expired undo
+copies and rate-limit attempts, and keeps the cluster awake for the 05:00 backup: AWS Backup can't
+back up an idle DSQL cluster. Set up once:
+
+```bash
+R=us-east-2
+FN=$(aws lambda get-function --region $R --function-name wield-steel-backend --query Configuration.FunctionArn --output text)
+RULE=$(aws events put-rule --region $R --name wield-steel-maintenance \
+  --schedule-expression 'cron(0/5 4-5 * * ? *)' --query RuleArn --output text)
+aws lambda add-permission --region $R --function-name wield-steel-backend --statement-id maintenance \
+  --action lambda:InvokeFunction --principal events.amazonaws.com --source-arn $RULE
+aws events put-targets --region $R --rule wield-steel-maintenance \
+  --targets "[{\"Id\":\"backend\",\"Arn\":\"$FN\",\"Input\":\"{\\\"source\\\":\\\"wield-steel.maintenance\\\"}\"}]"
+```
+
+## Backups
+
+AWS Backup plan `wield-steel-daily` backs the production cluster up at 05:00 UTC and keeps 35 days in
+`wield-steel-vault`. Point-in-time recovery (35 days) is a second way back:
+
+```bash
+aws dsql update-cluster --region us-east-2 --identifier <cluster> \
+  --recovery-details recoveryPeriodInDays=35
+aws dsql get-cluster --region us-east-2 --identifier <cluster> --query recoveryDetails
+```
+
+The rule `wield-steel-backup-failed` emails the alerts topic when a backup job fails. The topic's
+access policy needs a statement that lets `events.amazonaws.com` call `sns:Publish`.
+
+```bash
+aws events put-rule --region us-east-2 --name wield-steel-backup-failed --event-pattern \
+  '{"source":["aws.backup"],"detail-type":["Backup Job State Change"],"detail":{"state":["FAILED","ABORTED","EXPIRED"]}}'
+aws events put-targets --region us-east-2 --rule wield-steel-backup-failed \
+  --targets Id=alerts,Arn=arn:aws:sns:us-east-2:<account>:wield-steel-alerts
+```
 
 **Staging.** `deploy.sh` reads `FUNCTION_NAME` and `AWS_REGION`, so a staging Lambda is deployed with
 `FUNCTION_NAME=wield-steel-backend-staging ./deploy.sh`. Staging needs its own DSQL cluster
