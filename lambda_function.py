@@ -27,9 +27,15 @@ is not an API request (src/maintenance.py).
 Endpoints
 ---------
 Coach
-    GET    /me                          {id, first_name, last_name, weight_unit}
-    PUT    /me                          {first_name?, last_name?, weight_unit?}  "kg", "lb" or
-                                        null. A label only: nothing is converted
+    GET    /me                          {id, first_name, last_name, weight_unit, converting}
+    PUT    /me                          {first_name?, last_name?, weight_unit?}  weight_unit only
+                                        sets a first unit; 409 once there is one
+    GET    /me/weight-unit              {weight_unit, weights, body_weights, heights}: how many
+                                        numbers a change would convert
+    POST   /me/weight-unit              {to, convert, confirm?}  convert every stored number, or
+                                        (convert false, confirm = to) only relabel. 202 until done.
+                                        Until then every other change is 409. A change that sends a
+                                        weight_unit other than the coach's is 409 too
     GET    /me/export                   everything you hold as JSON; never cognito_sub
     DELETE /me                          {confirm: "DELETE"}  every athlete, program and group, then
                                         your coach row and sign-in. 200 {done: true} when finished,

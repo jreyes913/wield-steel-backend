@@ -79,7 +79,7 @@ WEIGHT_UNITS = ("kg", "lb")
 
 
 def to_weight_unit(value: Any, field: str = "weight_unit") -> str:
-    """The label a coach puts on weights (and with it cm or inches). Nothing is converted."""
+    """The unit a coach's weights are in (and with it cm or inches). See src/conversion.py."""
     if value not in WEIGHT_UNITS:
         raise HttpError(400, f"{field} must be kg or lb")
     return value

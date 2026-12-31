@@ -20,6 +20,8 @@ _ROUTES = [
     # The signed-in coach
     ("GET",    "/me",                         profile.get_me),
     ("PUT",    "/me",                         profile.update_me),
+    ("GET",    "/me/weight-unit",             profile.get_weight_unit),
+    ("POST",   "/me/weight-unit",             profile.change_weight_unit),
     ("GET",    "/me/export",                  account.export_me),
     ("DELETE", "/me",                         account.delete_me),
     # Athletes

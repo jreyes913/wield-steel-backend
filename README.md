@@ -53,7 +53,7 @@ VALUES (<unused id>, '<sub>', 'First', 'Last');
 
 | Table | What it holds |
 |---|---|
-| `coach` | `id` (not generated), `cognito_sub`, name, `weight_unit` (`kg`, `lb` or null; a label, nothing is converted) |
+| `coach` | `id` (not generated), `cognito_sub`, name, `weight_unit` (`kg`, `lb` or null: the unit every weight and height is stored in) |
 | `athlete` | `coach_id`, name, `dob`, `gender`, `height`, `archived_at` |
 | `lift` | one session: `athlete_id`, `date`, `body_weight_decimal` (the API's `body_weight`), and `program_lift_id` / `program_name` / `program_day_name` if it came from a program day |
 | `exercise_set`, `exercise_subset` | sets; a subset has `reps`, `rir`, `weight` (performed) and `target_reps`, `target_rir`, `target_weight` (planned) |
@@ -77,6 +77,14 @@ of 1RM becomes a weight using the athlete's best estimated 1RM in the 90 days be
 **Roster numbers** are worked out in `src/roster.py` (no database access) from a fixed number of
 queries. Thresholds are in `src/config.py`. Completion can't see sessions that were skipped
 entirely, because programs have no schedule.
+
+## Changing the weight unit
+
+`POST /me/weight-unit` converts every stored weight, body weight and height (`src/conversion.py`),
+in transactions of 500 rows with a cursor in `unit_conversion`, so it can be resumed and no row is
+converted twice. Other changes are refused until it finishes, and undo copies are erased. Free text
+and files already downloaded keep the old unit. Schema changes are in `migrations/`; run them before
+deploying the code that needs them.
 
 ## Undo
 
