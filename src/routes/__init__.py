@@ -21,6 +21,7 @@ _ROUTES = [
     ("GET",    "/me",                         profile.get_me),
     ("PUT",    "/me",                         profile.update_me),
     ("POST",   "/exports/program",            exports.export_program),
+    ("POST",   "/exports/data",               exports.export_data),
     ("GET",    "/me/weight-unit",             profile.get_weight_unit),
     ("POST",   "/me/weight-unit",             profile.change_weight_unit),
     ("GET",    "/me/export",                  account.export_me),

@@ -93,6 +93,10 @@ read); `src/workbooks.py` writes the files with XlsxWriter. Files travel as base
 API or CORS setting is involved. Limits are in `src/config.py`. A % of 1RM is turned into a weight by
 `src/estimates.py`, shared with applying a program day, and rounded to 2.5 kg or 5 lb.
 
+The data workbook's table and column names are a contract (`TABLES` in `src/workbooks.py`), because
+coaches' formulas depend on them: only add columns, at the end. Every weight and height appears in both
+units, so changing the coach's unit never renames a column.
+
 ## Undo
 
 Each delete route copies the rows into `deleted_item` in the same transaction as the delete
