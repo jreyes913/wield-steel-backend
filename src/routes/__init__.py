@@ -41,7 +41,6 @@ _ROUTES = [
     # Reference data
     ("GET",    "/muscle-groups",              reference.list_muscle_groups),
     ("GET",    "/exercises",                  reference.list_exercises),
-    ("POST",   "/exercises",                  reference.create_exercise),
     # Lifts
     ("GET",    "/lifts/{id}",                 lifts.get_lift),
     ("PUT",    "/lifts/{id}",                 lifts.update_lift),
@@ -49,7 +48,6 @@ _ROUTES = [
     ("POST",   "/lifts/{id}/sets",            lifts.add_set_to_lift),
     ("POST",   "/lifts/{id}/apply",           lifts.apply_program_day),
     ("PUT",    "/lifts/{id}/results",         lifts.save_results),
-    ("PUT",    "/sets/{id}",                  lifts.update_set),
     ("DELETE", "/sets/{id}",                  lifts.delete_set),
     ("POST",   "/sets/{id}/subsets",          lifts.add_subset_to_set),
     ("PUT",    "/subsets/{id}",               lifts.update_subset),
@@ -65,7 +63,6 @@ _ROUTES = [
     ("PUT",    "/program-days/{id}",          programs.update_program_day),
     ("DELETE", "/program-days/{id}",          programs.delete_program_day),
     ("POST",   "/program-days/{id}/sets",     programs.add_program_set),
-    ("PUT",    "/program-sets/{id}",          programs.update_program_set),
     ("DELETE", "/program-sets/{id}",          programs.delete_program_set),
     ("POST",   "/program-sets/{id}/subsets",  programs.add_program_subset),
     ("PUT",    "/program-subsets/{id}",       programs.update_program_subset),

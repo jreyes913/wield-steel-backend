@@ -208,13 +208,6 @@ def add_set_to_lift(req):
     return respond(201, transaction(work))
 
 
-def update_set(req):
-    set_id = path_id(req)
-    own_set(set_id, req["coach_id"])
-    row = update_row("exercise_set", set_id, req["body"], {"position": (to_int, True)})
-    return respond(200, row)
-
-
 def delete_set(req):
     set_id = path_id(req)
 

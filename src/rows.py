@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .db import Tx, runner
+from .db import Tx, query, runner
 from .responses import HttpError
 
 
@@ -18,7 +18,7 @@ def assert_exists(table: str, row_id: Any, db: Tx | None = None) -> None:
         raise HttpError(400, f"{table} {row_id} does not exist")
 
 
-def update_row(table: str, row_id: int, body: dict, fields: dict, db: Tx | None = None) -> dict:
+def update_row(table: str, row_id: int, body: dict, fields: dict) -> dict:
     """Update only the fields present in the body, then return the row.
 
     fields maps column name -> (converter, required). A required column can
@@ -40,7 +40,7 @@ def update_row(table: str, row_id: int, body: dict, fields: dict, db: Tx | None 
         raise HttpError(400, f"Send at least one of: {', '.join(fields)}")
 
     set_clause = ", ".join(f"{col} = :{col}" for col in updates)
-    rows = runner(db)(
+    rows = query(
         f"UPDATE workout.{table} SET {set_clause} WHERE id = :row_id RETURNING *",
         row_id=row_id,
         **updates,
@@ -51,4 +51,4 @@ def update_row(table: str, row_id: int, body: dict, fields: dict, db: Tx | None 
 def display_name(athlete: dict) -> str:
     """What an athlete is called on screen, in exports and when confirming a delete."""
     name = " ".join(p for p in (athlete.get("first_name"), athlete.get("last_name")) if p)
-    return name or athlete.get("username") or f"Athlete {athlete['id']}"
+    return name or f"Athlete {athlete['id']}"

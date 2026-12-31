@@ -73,7 +73,7 @@ def today_of(req) -> date:
 def list_athletes(req):
     """Every athlete, archived ones included (marked), by name."""
     rows = query(
-        """SELECT id, first_name, last_name, username, dob, gender, height, archived_at
+        """SELECT id, first_name, last_name, dob, gender, height, archived_at
              FROM workout.athlete WHERE coach_id = :me""",
         me=req["coach_id"],
     )
@@ -90,7 +90,7 @@ def create_athlete(req):
     [row] = query(
         """INSERT INTO workout.athlete (coach_id, first_name, last_name, dob, gender, height)
            VALUES (:me, :first_name, :last_name, :dob, :gender, :height)
-           RETURNING id, first_name, last_name, username, dob, gender, height, archived_at""",
+           RETURNING id, first_name, last_name, dob, gender, height, archived_at""",
         me=req["coach_id"], **values,
     )
     return respond(201, public_athlete(row))
@@ -166,7 +166,7 @@ def roster(req):
     today = today_of(req)
     start = days_ago(today, MAIN_EXERCISE_DAYS)
     athletes = query(
-        """SELECT id, first_name, last_name, username, dob, gender, height, archived_at
+        """SELECT id, first_name, last_name, dob, gender, height, archived_at
              FROM workout.athlete WHERE coach_id = :me AND archived_at IS NULL""",
         me=me,
     )

@@ -67,9 +67,9 @@ def _owned(sql: str, row_id: int, me: int, label: str, db: Tx | None) -> dict:
 
 
 def own_athlete(athlete_id: int, me: int, db: Tx | None = None) -> dict:
-    """One of my athletes (archived ones included). Never returns cognito_sub."""
+    """One of my athletes (archived ones included)."""
     return _owned(
-        """SELECT id, first_name, last_name, username, dob, gender, height, archived_at
+        """SELECT id, first_name, last_name, dob, gender, height, archived_at
              FROM workout.athlete WHERE id = :id AND coach_id = :me""",
         athlete_id, me, "Athlete", db,
     )

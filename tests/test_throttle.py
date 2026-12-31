@@ -6,25 +6,25 @@ import logging
 from src.config import RATE_LIMIT_MAX
 
 
-def new_exercise(coach):
-    return coach.post("/exercises", {"name": "Curl", "muscle_group_id": 1})
+def new_group(coach, name="G"):
+    return coach.post("/coach-groups", {"name": name})
 
 
-def test_new_exercises_are_limited_per_coach(make_coach):
+def test_new_groups_are_limited_per_coach(make_coach):
     a, b = make_coach("a"), make_coach("b")
-    for _ in range(RATE_LIMIT_MAX):
-        assert new_exercise(a)[0] == 201
-    code, body = new_exercise(a)
+    for i in range(RATE_LIMIT_MAX):
+        assert new_group(a, f"g{i}")[0] == 201
+    code, body = new_group(a, "one more")
     assert code == 429 and "Too many" in body["error"]
-    assert new_exercise(b)[0] == 201  # others are unaffected
+    assert new_group(b)[0] == 201  # others are unaffected
 
 
 def test_old_attempts_expire_and_are_deleted(make_coach, sql):
     a = make_coach()
     for _ in range(RATE_LIMIT_MAX):
         sql("INSERT INTO workout.rate_limit (athlete_id, action, created_at) "
-            "VALUES (:me, 'exercise', '2000-01-01T00:00:00')", me=a.id)
-    assert new_exercise(a)[0] == 201
+            "VALUES (:me, 'coach-group', '2000-01-01T00:00:00')", me=a.id)
+    assert new_group(a)[0] == 201
     assert sql("SELECT COUNT(*) FROM workout.rate_limit WHERE athlete_id = :me", me=a.id)[0][0] == 1
 
 

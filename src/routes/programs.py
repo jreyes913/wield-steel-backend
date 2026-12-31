@@ -276,12 +276,6 @@ def add_program_set(req):
     return respond(201, transaction(work))
 
 
-def update_program_set(req):
-    set_id = path_id(req)
-    own_program_set(set_id, req["coach_id"])
-    return respond(200, update_row("program_exercise_set", set_id, req["body"], {"position": (to_int, True)}))
-
-
 def delete_program_set(req):
     set_id = path_id(req)
 

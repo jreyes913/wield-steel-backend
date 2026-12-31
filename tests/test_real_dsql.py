@@ -3,16 +3,14 @@
 Skipped unless both are set:
     DSQL_TEST_ENDPOINT   a cluster endpoint that is NOT production (use staging)
     DSQL_TEST_SCHEMA     a schema name for these tests, never "workout"
-Credentials come from the AWS CLI (`aws login`). The tables in that schema (and in
-<schema>_migrate, for the migration) are dropped and created again on every run, from
-tests/dsql_schema.sql, and every test starts from empty tables. Nothing outside those two
-schemas is touched. This is what covers DSQL's own behaviour: its SQL dialect, identity
+Credentials come from the AWS CLI (`aws login`). The tables in that schema are dropped and
+created again on every run, from tests/dsql_schema.sql, and every test starts from empty
+tables. Nothing outside that schema is touched. This is what covers DSQL's own behaviour: its SQL dialect, identity
 columns, timestamptz defaults, schema changes, optimistic-concurrency retries and indexes.
 """
 
 import os
 import re
-import sys
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -22,10 +20,8 @@ from src import db
 from src.config import RATE_LIMIT_MAX
 
 from .conftest import Caller, add_athlete, add_lift, add_program, ok, subsets_of
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-
-import migrate_coach_only as migration  # noqa: E402
+from .dsql_helpers import connect, ddl
+from .dsql_helpers import tables as tables_in
 
 ENDPOINT = os.environ.get("DSQL_TEST_ENDPOINT", "")
 SCHEMA = os.environ.get("DSQL_TEST_SCHEMA", "")
@@ -36,8 +32,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def statements(file: str, schema: str) -> list[str]:
-    text = (TESTS / file).read_text().replace("workout.", f"{schema}.")
+def statements() -> list[str]:
+    text = (TESTS / "dsql_schema.sql").read_text().replace("workout.", f"{SCHEMA}.")
     out = []
     for stmt in re.split(r";\n", text + "\n"):
         stmt = "\n".join(l for l in stmt.splitlines() if not l.startswith("--")).strip().rstrip(";")
@@ -46,15 +42,14 @@ def statements(file: str, schema: str) -> list[str]:
     return out
 
 
-def build_schema(conn, schema: str, file: str) -> list[str]:
-    """Drop whatever is in the scratch schema and create the tables in `file`."""
-    database = migration.Database(conn, schema)
-    database.ddl(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-    for table in database.tables():
-        database.ddl(f"DROP TABLE {schema}.{table}")
-    for stmt in statements(file, schema):
-        database.ddl(stmt)
-    return database.tables()
+def build_schema(conn) -> list[str]:
+    """Drop whatever is in the scratch schema and create the tables in dsql_schema.sql."""
+    ddl(conn, f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
+    for table in tables_in(conn, SCHEMA):
+        ddl(conn, f"DROP TABLE {SCHEMA}.{table}")
+    for stmt in statements():
+        ddl(conn, stmt)
+    return tables_in(conn, SCHEMA)
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +61,7 @@ def conn():
     # conftest sets dummy AWS keys so imports work offline; the CLI needs the real login.
     saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("AWS_") and os.environ[k] == "test"}
     try:
-        c = migration.connect(ENDPOINT, "us-east-2")
+        c = connect(ENDPOINT, "us-east-2")
     finally:
         os.environ.update(saved)
     yield c
@@ -75,7 +70,7 @@ def conn():
 
 @pytest.fixture(scope="module")
 def tables(conn):
-    return build_schema(conn, SCHEMA, "dsql_schema.sql")
+    return build_schema(conn)
 
 
 @pytest.fixture
@@ -154,40 +149,3 @@ def test_rate_limit(real_db, make_coach):
     for i in range(RATE_LIMIT_MAX):
         assert coach.post("/coach-groups", {"name": f"g{i}"})[0] == 201
     assert coach.post("/coach-groups", {"name": "one more"})[0] == 429
-
-
-def test_migration_from_the_old_schema_twice(conn, tmp_path, fake_db, monkeypatch):
-    schema = f"{SCHEMA}_migrate"
-    build_schema(conn, schema, "dsql_schema_before_coach_only.sql")
-    s = schema
-    conn.run(f"""INSERT INTO {s}.athlete (id, cognito_sub, username) VALUES
-        (101, 'sub-coach', 'boss'), (102, 'sub-2', 'ann'), (103, 'sub-3', 'stranger')""")
-    conn.run(f"""INSERT INTO {s}.coaching (coach_id, athlete_id, status) VALUES
-        (101, 102, 'accepted')""")
-    conn.run(f"INSERT INTO {s}.lift (id, date, athlete_id) VALUES (201, '2026-01-01', 102), (202, '2026-01-02', 103)")
-    conn.run(f"INSERT INTO {s}.exercise_set (id, lift_id, position) VALUES (301, 201, 1)")
-    conn.run(f"""INSERT INTO {s}.exercise_subset (id, exercise_set_id, exercise_id, position, reps, weight)
-        VALUES (401, 301, 1, 1, 5, 100)""")
-    conn.run(f"""INSERT INTO {s}.program (id, athlete_id, name, assigned_by, source_program_id) VALUES
-        (501, 101, 'Strength', NULL, NULL), (502, 102, 'Strength', 101, 501), (503, 102, 'Mine', NULL, NULL)""")
-    database = migration.Database(conn, schema)
-    for run in ("one", "two"):
-        migration.migrate(database, "boss", [], True, tmp_path / run)
-    rows = lambda sql: [list(r) for r in conn.run(sql.replace("{s}", s))]
-    assert rows("SELECT id, cognito_sub, first_name FROM {s}.coach") == [[101, "sub-coach", "boss"]]
-    assert rows("SELECT id, coach_id FROM {s}.athlete ORDER BY id") == [[101, 101], [102, 101], [103, None]]
-    assert rows("SELECT program_id, athlete_id FROM {s}.program_assignment ORDER BY 1") == [[501, 102], [503, 102]]
-    assert rows("SELECT name, coach_id FROM {s}.program ORDER BY id") == [
-        ["Strength", 101], ["Strength", None], ["Mine (ann)", 101]]
-
-    # The app works on the migrated schema, including rows with the new optional columns.
-    monkeypatch.setattr(db, "get_conn", lambda: conn)
-    monkeypatch.setattr(db, "DB_SCHEMA", schema)
-    coach = Caller("sub-coach", "boss", 101)
-    assert [a["name"] for a in ok(coach.get("/athletes"))] == ["ann", "boss"]
-    assert len(ok(coach.get("/athletes/102/lifts"))) == 1
-    assert subsets_of(ok(coach.get("/lifts/201")))[0]["weight"] == 100
-    made = ok(coach.post("/athletes", {"first_name": "New"}), 201)
-    ok(coach.post("/programs", {"name": "After"}), 201)
-    ok(coach.post(f"/athletes/{made['id']}/notes", {"body": "hi"}), 201)
-    ok(coach.get("/roster"))

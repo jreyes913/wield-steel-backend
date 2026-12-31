@@ -53,8 +53,7 @@ Athletes
 
 Reference data (shared by everyone)
     GET    /muscle-groups
-    GET    /exercises                   optional ?muscle_group_id=1
-    POST   /exercises                   {name, muscle_group_id, difficulty?, complexity?}
+    GET    /exercises
 
 Logged workouts
     GET    /lifts/{id}                  sets and subsets, the athlete's name, and per exercise
@@ -66,7 +65,6 @@ Logged workouts
                                         and target_weight; reps, rir and weight stay empty. 409 if
                                         the lift already follows a different day
     PUT    /lifts/{id}/results          {subsets: [{id, reps, rir, weight}]}  all saved or none
-    PUT    /sets/{id}                   {position}
     DELETE /sets/{id}                   deletes the set and its subsets
     POST   /sets/{id}/subsets           {exercise_id, position, reps?, rir?, weight?}
     PUT    /subsets/{id}                {exercise_id?, position?, reps?, rir?, weight?}
@@ -85,7 +83,6 @@ Programs (templates). A program has days, days have sets, sets have subsets.
     DELETE /program-days/{id}
     POST   /program-days/{id}/sets      {position, subsets: [{exercise_id, position, reps?, rir?,
                                         weight?, percent_1rm?}]}  weight or percent_1rm, not both
-    PUT    /program-sets/{id}           {position}
     DELETE /program-sets/{id}
     POST   /program-sets/{id}/subsets   one subset, as above
     PUT    /program-subsets/{id}        any of the subset fields
@@ -101,10 +98,9 @@ CORS allows GET, POST, PUT and DELETE only, so don't add PATCH routes.
 
 Limits and logging
 ------------------
-Per coach, at most 20 attempts per hour (answered with 429) on POST /exercises and
-POST /coach-groups. Attempts are rows in workout.rate_limit (see README); if that table doesn't
-exist the limit is skipped. Every request logs one JSON line: event, method, route pattern,
-status, coach_id, duration_ms. Never bodies, emails or tokens.
+Per coach, at most 20 attempts per hour (answered with 429) on POST /coach-groups. Attempts
+are rows in workout.rate_limit (see README). Every request logs one JSON line: event, method,
+route pattern, status, coach_id, duration_ms. Never bodies, emails or tokens.
 
 Notes on Aurora DSQL
 --------------------

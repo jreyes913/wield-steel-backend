@@ -15,7 +15,7 @@ See the docstring at the top of `lambda_function.py` for the endpoint list.
 
 ## Deploy
 
-Requires the AWS CLI with valid credentials (`aws login`) and `zip`.
+Requires the AWS CLI with valid credentials (`aws login`).
 
 ```bash
 ./deploy.sh            # build + update the Lambda's code
@@ -28,9 +28,8 @@ A **coach** signs in (`workout.coach`). An **athlete** is a record that belongs 
 (`workout.athlete.coach_id`) and never signs in. Every request is checked against the signed-in
 coach's id, and anything belonging to someone else is 404.
 
-Signing in never creates a coach. A Cognito user with no `workout.coach` row (including anyone
-who used to log their own training) gets `403 {"error": "This account isn't set up as a
-coach"}`.
+Signing in never creates a coach. A Cognito user with no `workout.coach` row gets
+`403 {"error": "This account isn't set up as a coach"}`.
 
 ### Adding a coach
 
@@ -48,15 +47,12 @@ INSERT INTO workout.coach (id, cognito_sub, first_name, last_name)
 VALUES (<unused id>, '<sub>', 'First', 'Last');
 ```
 
-The first coach's id is the athlete id they had before the change (the migration does this), so
-their old `coach_group` and `rate_limit` rows still match.
-
 ## Data
 
 | Table | What it holds |
 |---|---|
 | `coach` | `id` (not generated), `cognito_sub`, name |
-| `athlete` | `coach_id`, name, `dob`, `gender`, `height`, `archived_at`. `cognito_sub` and `username` are empty for athletes added by the coach |
+| `athlete` | `coach_id`, name, `dob`, `gender`, `height`, `archived_at` |
 | `lift` | one session: `athlete_id`, `date`, `body_weight`, and `program_lift_id` / `program_name` / `program_day_name` if it came from a program day |
 | `exercise_set`, `exercise_subset` | sets; a subset has `reps`, `rir`, `weight` (performed) and `target_reps`, `target_rir`, `target_weight` (planned) |
 | `program`, `program_lift`, `program_exercise_set`, `program_exercise_subset` | the coach's templates (`program.coach_id`); a planned subset has `reps`, `rir` and `weight` or `percent_1rm` |
@@ -75,35 +71,6 @@ of 1RM becomes a weight using the athlete's best estimated 1RM in the 90 days be
 **Roster numbers** are worked out in `src/roster.py` (no database access) from a fixed number of
 queries. Thresholds are in `src/config.py`. Completion can't see sessions that were skipped
 entirely, because programs have no schedule.
-
-### Old tables and columns
-
-Nothing was dropped when the app became coach-only. These are no longer read and can go in a
-later job, together with `tests/dsql_schema_before_coach_only.sql`: tables `friendship`,
-`coaching` and `migration_log`; columns `program.is_public`, `program.assigned_by`,
-`program.source_program_id`, `athlete.cognito_sub` and `athlete.username`; and the leftover
-program rows with `source_program_id` set (and no `coach_id`).
-
-## Migrating an older database
-
-`scripts/migrate_coach_only.py` turns the old one-account-per-athlete database into this shape.
-Run it with the venv (see "Running the tests") and `aws login`:
-
-```bash
-python scripts/migrate_coach_only.py <cluster endpoint> <coach's username>           # dry run
-python scripts/migrate_coach_only.py <cluster endpoint> <coach's username> --apply
-```
-
-The dry run changes nothing and lists who the coach gets and which accounts stay unlinked (add
-any with `--include <username>`). `--apply` first saves every table as JSON to
-`~/wield-steel-backups/` (`--backup-dir` to change it; never inside the repo), then adds the new
-tables and columns and moves the data. It deletes nothing and is safe to run again. Run it
-before deploying the new code, and once more after, to pick up anything logged in between.
-
-**Rollback.** The migration only adds to the schema and relaxes constraints, so the previous
-Lambda package still runs against it. Save it before deploying:
-`curl -o previous.zip "$(aws lambda get-function --function-name wield-steel-backend --query Code.Location --output text)"`,
-and restore with `aws lambda update-function-code --zip-file fileb://previous.zip`.
 
 ## Account export, athlete export and deletion
 
@@ -136,8 +103,7 @@ change the CloudFront header, then set `ORIGIN_SECRET_REQUIRED=true` again.
 
 ## Limits, logging and monitoring
 
-**Rate limit table (owner runs this first).** Without it the limits are skipped (a
-`rate_limit_table_missing` line is logged):
+**Rate limit table.**
 
 ```sql
 CREATE TABLE workout.rate_limit (
@@ -150,7 +116,7 @@ CREATE INDEX ASYNC rate_limit_lookup ON workout.rate_limit (athlete_id, action, 
 ```
 
 `athlete_id` holds the coach's id (the column is from before the app was coach-only). Only
-`POST /exercises` and `POST /coach-groups` are limited. Old rows are deleted whenever that
+`POST /coach-groups` is limited. Old rows are deleted whenever that
 coach's counter is read; DSQL has no TTL. Limits are in `src/config.py`
 (`RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MINUTES`).
 
@@ -194,9 +160,8 @@ python -m pytest
 The tests call the real Lambda handler against an in-memory SQLite database that stands in for
 DSQL (`tests/conftest.py` replaces only `get_conn()`), so they need no AWS access and never touch
 the `workout` schema. They cover sign-in without a coach row, another coach's ids on every route,
-planned and performed work, the roster numbers, deletion and export, rate limits and the
-migration. SQLite is not DSQL, so `tests/test_real_dsql.py` runs the main flows and the migration
-against a real cluster. It is skipped unless both variables are set:
+planned and performed work, the roster numbers, deletion and export and rate limits.
+SQLite is not DSQL, so `tests/test_real_dsql.py` runs the main flows against a real cluster. It is skipped unless both variables are set:
 
 ```bash
 DSQL_TEST_ENDPOINT=<staging cluster endpoint> DSQL_TEST_SCHEMA=wield_test python -m pytest tests/test_real_dsql.py
@@ -204,6 +169,6 @@ DSQL_TEST_ENDPOINT=<staging cluster endpoint> DSQL_TEST_SCHEMA=wield_test python
 
 Use the staging cluster, never production; the run refuses the production endpoint and the name
 `workout`. It needs `aws login` credentials (it asks the AWS CLI for a DSQL token), and drops and
-recreates the tables in the scratch schemas (`wield_test`, `wield_test_migrate`) each run. Keep
+recreates the tables in the scratch schema (`wield_test`) each run. Keep
 `tests/dsql_schema.sql` in step with production. Row limits per transaction are still not tested.
 `requirements-dev.txt` is not read by `deploy.sh`, so the Lambda package is unchanged.

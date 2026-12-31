@@ -5,13 +5,12 @@ from __future__ import annotations
 import time
 
 import boto3
-import pg8000.native as pg
 from botocore.exceptions import BotoCoreError, ClientError
 
 from ..auth import forget_coach, own_athlete
 from ..cascade import delete_program_tree
-from ..config import AWS_REGION, COGNITO_USER_POOL_ID, DELETE_TIME_BUDGET_SECONDS, UNDEFINED_TABLE
-from ..db import Tx, pg_code, query, transaction
+from ..config import AWS_REGION, COGNITO_USER_POOL_ID, DELETE_TIME_BUDGET_SECONDS
+from ..db import Tx, query, transaction
 from ..deletion import delete_athlete_data
 from ..responses import HttpError, respond
 from ..rows import display_name
@@ -136,7 +135,7 @@ def export_me(req):
     me = req["coach_id"]
     [coach] = query("SELECT first_name, last_name FROM workout.coach WHERE id = :me", me=me)
     athletes = query(
-        """SELECT id, first_name, last_name, username, dob, gender, height, archived_at
+        """SELECT id, first_name, last_name, dob, gender, height, archived_at
              FROM workout.athlete WHERE coach_id = :me ORDER BY id""",
         me=me,
     )
@@ -183,12 +182,8 @@ def _delete_in_batches(me: int, deadline: float) -> bool:
 
     if time.monotonic() > deadline:
         return False
-    try:
-        # The attempt log (at most a few dozen rows, since old ones are purged on read).
-        query("DELETE FROM workout.rate_limit WHERE athlete_id = :me", me=me)
-    except pg.DatabaseError as err:
-        if pg_code(err) != UNDEFINED_TABLE:  # table not created yet: nothing to delete
-            raise
+    # The attempt log (at most a few dozen rows, since old ones are purged on read).
+    query("DELETE FROM workout.rate_limit WHERE athlete_id = :me", me=me)
     query("DELETE FROM workout.coach WHERE id = :me", me=me)
     return True
 

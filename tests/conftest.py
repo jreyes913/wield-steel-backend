@@ -29,7 +29,7 @@ sqlite3.register_adapter(datetime, lambda d: d.isoformat())
 SCHEMA = """
 CREATE TABLE workout.coach (id INTEGER PRIMARY KEY, cognito_sub TEXT UNIQUE NOT NULL,
   first_name TEXT, last_name TEXT);
-CREATE TABLE workout.athlete (id INTEGER PRIMARY KEY, cognito_sub TEXT UNIQUE, username TEXT UNIQUE,
+CREATE TABLE workout.athlete (id INTEGER PRIMARY KEY,
   first_name TEXT, last_name TEXT, dob TEXT, gender TEXT, height INTEGER,
   coach_id INTEGER, archived_at TEXT);
 CREATE TABLE workout.muscle_group (id INTEGER PRIMARY KEY, name TEXT);
@@ -41,7 +41,7 @@ CREATE TABLE workout.exercise_set (id INTEGER PRIMARY KEY, lift_id INTEGER, posi
 CREATE TABLE workout.exercise_subset (id INTEGER PRIMARY KEY, exercise_set_id INTEGER,
   exercise_id INTEGER, position INTEGER, reps INTEGER, rir INTEGER, weight REAL,
   target_reps INTEGER, target_rir INTEGER, target_weight REAL);
-CREATE TABLE workout.program (id INTEGER PRIMARY KEY, athlete_id INTEGER, name TEXT,
+CREATE TABLE workout.program (id INTEGER PRIMARY KEY, name TEXT,
   start_date TEXT, end_date TEXT, coach_id INTEGER);
 CREATE TABLE workout.program_lift (id INTEGER PRIMARY KEY, program_id INTEGER, name TEXT);
 CREATE TABLE workout.program_exercise_set (id INTEGER PRIMARY KEY, program_lift_id INTEGER, position INTEGER);
