@@ -11,6 +11,7 @@ See the docstring at the top of `lambda_function.py` for the endpoint list.
 - `requirements.txt` — pinned dependencies, bundled into the deployment zip
 - `requirements-dev.txt` — test-only dependencies (`pytest`); never bundled
 - `tests/` — pytest suite
+- `invite_email/` — the Lambda that writes the coach invitation (see "Invitation email")
 - `deploy.sh` — builds `build/wield-steel-backend.zip` and uploads it to Lambda
 
 ## Deploy
@@ -148,6 +149,19 @@ localhost and the Amplify `staging` branch), and the Amplify branch `staging`. T
 rebuilt from production and only the shared `muscle_group` and `exercise` rows were copied.
 Staging has no `ORIGIN_SECRET`, so its execute-api address is open. Add testers with
 `aws cognito-idp admin-create-user` (sign-up is admin-only there too).
+
+## Invitation email
+
+`invite_email/lambda_function.py` is the code of the Lambda `custom-email-invite` (Python 3.13,
+handler `lambda_function.lambda_handler`, role `custom-email-invite-role`, which only writes
+logs). The user pool calls it to write the email a new coach gets from `admin-create-user`.
+`deploy.sh` doesn't touch it. To update it (needs `zip`):
+
+```bash
+(cd invite_email && zip -q /tmp/invite.zip lambda_function.py)
+aws lambda update-function-code --region us-east-2 --function-name custom-email-invite \
+  --zip-file fileb:///tmp/invite.zip
+```
 
 ## Running the tests
 
