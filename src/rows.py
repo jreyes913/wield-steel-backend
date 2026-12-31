@@ -37,7 +37,8 @@ def update_row(table: str, row_id: int, body: dict, fields: dict) -> dict:
         else:
             updates[column] = convert(value, column)
     if not updates:
-        raise HttpError(400, f"Send at least one of: {', '.join(fields)}")
+        names = ", ".join(f.removesuffix("_decimal") for f in fields)
+        raise HttpError(400, f"Send at least one of: {names}")
 
     set_clause = ", ".join(f"{col} = :{col}" for col in updates)
     rows = query(
@@ -46,6 +47,17 @@ def update_row(table: str, row_id: int, body: dict, fields: dict) -> dict:
         **updates,
     )
     return rows[0]
+
+
+def public_lift(row: dict) -> dict:
+    """A lift row as the API shows it.
+
+    Body weight is stored in body_weight_decimal, because DSQL can't change a column's type.
+    The old integer column body_weight is no longer read or written.
+    """
+    row = dict(row)
+    row["body_weight"] = row.pop("body_weight_decimal")
+    return row
 
 
 def display_name(athlete: dict) -> str:

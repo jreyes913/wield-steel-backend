@@ -24,8 +24,8 @@ def progress_body_weight(req):
     params = {"a": own_athlete(path_id(req), req["coach_id"])["id"]}
     where = _date_range_clause(req, "date", params)
     rows = query(
-        f"""SELECT date, body_weight FROM workout.lift
-             WHERE athlete_id = :a AND body_weight IS NOT NULL{where}
+        f"""SELECT date, body_weight_decimal AS body_weight FROM workout.lift
+             WHERE athlete_id = :a AND body_weight_decimal IS NOT NULL{where}
              ORDER BY date, id""",
         **params,
     )

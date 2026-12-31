@@ -75,6 +75,16 @@ def not_negative(convert: Callable) -> Callable:
     return run
 
 
+WEIGHT_UNITS = ("kg", "lb")
+
+
+def to_weight_unit(value: Any, field: str = "weight_unit") -> str:
+    """The label a coach puts on weights (and with it cm or inches). Nothing is converted."""
+    if value not in WEIGHT_UNITS:
+        raise HttpError(400, f"{field} must be kg or lb")
+    return value
+
+
 def to_id_list(value: Any, field: str = "athlete_ids") -> list[int]:
     """A list of ids (whole numbers), without repeats."""
     if not isinstance(value, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in value):

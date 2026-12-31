@@ -15,7 +15,7 @@ from ..config import E1RM_LOOKBACK_DAYS, MAX_RESULTS
 from ..db import Tx, query, transaction
 from ..responses import HttpError, respond
 from ..roster import as_date, best_e1rm
-from ..rows import assert_exists, display_name, update_row
+from ..rows import assert_exists, display_name, public_lift, update_row
 from ..validation import (
     not_negative, optional, path_id, require_fields, to_date, to_float, to_int, validate_subsets,
 )
@@ -27,6 +27,8 @@ SUBSET_FIELDS = {
     "rir":         (to_int, False),
     "weight":      (to_float, False),
 }
+
+BODY_WEIGHT = not_negative(to_float)
 
 RESULT_FIELDS = {
     "reps":   not_negative(to_int),
@@ -96,7 +98,7 @@ def _lift_detail(lift: dict, me: int) -> dict:
     previous = [p for p in (_previous_sets(lift, ex) for ex in exercises) if p]
     athlete = own_athlete(lift["athlete_id"], me)
     return {
-        **lift,
+        **public_lift(lift),
         "athlete": {"id": athlete["id"], "name": display_name(athlete)},
         "sets": sets,
         "previous": previous,
@@ -112,7 +114,7 @@ def list_athlete_lifts(req):
         "SELECT * FROM workout.lift WHERE athlete_id = :a ORDER BY date DESC, id DESC",
         a=athlete_id,
     )
-    return respond(200, rows)
+    return respond(200, [public_lift(r) for r in rows])
 
 
 def create_lift(req):
@@ -127,18 +129,18 @@ def create_lift(req):
     body = req["body"]
     require_fields(body, "date")
     lift_date = to_date(body["date"])
-    body_weight = optional(to_int, body.get("body_weight"), "body_weight")
+    body_weight = optional(BODY_WEIGHT, body.get("body_weight"), "body_weight")
     day_id = optional(to_int, body.get("program_day_id"), "program_day_id")
 
     def work(tx: Tx):
         [row] = tx.query(
-            """INSERT INTO workout.lift (date, athlete_id, body_weight)
+            """INSERT INTO workout.lift (date, athlete_id, body_weight_decimal)
                VALUES (:date, :a, :bw) RETURNING *""",
             date=lift_date, a=athlete_id, bw=body_weight,
         )
         if day_id is None:
-            return row
-        return _apply(tx, row, day_id, me)
+            return public_lift(row)
+        return public_lift(_apply(tx, row, day_id, me))
 
     return respond(201, transaction(work))
 
@@ -151,11 +153,14 @@ def get_lift(req):
 def update_lift(req):
     lift_id = path_id(req)
     own_lift(lift_id, req["coach_id"])
-    row = update_row("lift", lift_id, req["body"], {
-        "date":        (to_date, True),
-        "body_weight": (to_int, False),
+    body = dict(req["body"])
+    if "body_weight" in body:  # checked under the API's name, stored in the newer column
+        body["body_weight_decimal"] = optional(BODY_WEIGHT, body.pop("body_weight"), "body_weight")
+    row = update_row("lift", lift_id, body, {
+        "date":                (to_date, True),
+        "body_weight_decimal": (to_float, False),
     })
-    return respond(200, row)
+    return respond(200, public_lift(row))
 
 
 def delete_lift(req):

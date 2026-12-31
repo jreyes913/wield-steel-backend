@@ -24,8 +24,9 @@ aren't revealed. A signed-in user with no coach row gets 403 and nothing is crea
 Endpoints
 ---------
 Coach
-    GET    /me                          {id, first_name, last_name}
-    PUT    /me                          {first_name?, last_name?}
+    GET    /me                          {id, first_name, last_name, weight_unit}
+    PUT    /me                          {first_name?, last_name?, weight_unit?}  "kg", "lb" or
+                                        null. A label only: nothing is converted
     GET    /me/export                   everything you hold as JSON; never cognito_sub
     DELETE /me                          {confirm: "DELETE"}  every athlete, program and group, then
                                         your coach row and sign-in. 200 {done: true} when finished,
@@ -42,7 +43,8 @@ Athletes
                                         group memberships too, not programs; 202 as for DELETE /me
     GET    /athletes/{id}/export        everything held about them
     GET    /athletes/{id}/lifts         newest first
-    POST   /athletes/{id}/lifts         {date, body_weight?, program_day_id?}
+    POST   /athletes/{id}/lifts         {date, body_weight?, program_day_id?}  body_weight may have
+                                        decimals, and can't be negative
     GET    /athletes/{id}/programs      assigned programs, with their days
     GET    /athletes/{id}/progress/body-weight   optional ?start=YYYY-MM-DD&end=YYYY-MM-DD
     GET    /athletes/{id}/progress/strength      ?exercise_id=1, optional start/end

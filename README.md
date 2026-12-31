@@ -52,14 +52,17 @@ VALUES (<unused id>, '<sub>', 'First', 'Last');
 
 | Table | What it holds |
 |---|---|
-| `coach` | `id` (not generated), `cognito_sub`, name |
+| `coach` | `id` (not generated), `cognito_sub`, name, `weight_unit` (`kg`, `lb` or null; a label, nothing is converted) |
 | `athlete` | `coach_id`, name, `dob`, `gender`, `height`, `archived_at` |
-| `lift` | one session: `athlete_id`, `date`, `body_weight`, and `program_lift_id` / `program_name` / `program_day_name` if it came from a program day |
+| `lift` | one session: `athlete_id`, `date`, `body_weight_decimal` (the API's `body_weight`), and `program_lift_id` / `program_name` / `program_day_name` if it came from a program day |
 | `exercise_set`, `exercise_subset` | sets; a subset has `reps`, `rir`, `weight` (performed) and `target_reps`, `target_rir`, `target_weight` (planned) |
 | `program`, `program_lift`, `program_exercise_set`, `program_exercise_subset` | the coach's templates (`program.coach_id`); a planned subset has `reps`, `rir` and `weight` or `percent_1rm` |
 | `program_assignment` | which athletes have which program |
 | `athlete_note` | the coach's private notes, optionally on a lift |
 | `coach_group`, `coach_group_member` | the coach's groups of athletes |
+
+DSQL can't change a column's type, so decimal body weights live in `body_weight_decimal`. The old
+integer column `lift.body_weight` is no longer read or written; dropping it is a later job.
 
 The DDL is in `tests/dsql_schema.sql`. Aurora DSQL has no foreign keys, so the code checks
 references and deletes children itself.

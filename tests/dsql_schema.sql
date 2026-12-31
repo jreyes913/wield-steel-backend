@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS workout.lift (
   program_lift_id bigint,
   program_name text,
   program_day_name text,
+  body_weight_decimal real,
   PRIMARY KEY (id)
 );
 CREATE TABLE IF NOT EXISTS workout.muscle_group (
@@ -119,6 +120,7 @@ CREATE TABLE IF NOT EXISTS workout.coach (
   cognito_sub text NOT NULL UNIQUE,
   first_name text,
   last_name text,
+  weight_unit text,
   PRIMARY KEY (id)
 );
 CREATE TABLE IF NOT EXISTS workout.program_assignment (

@@ -27,7 +27,7 @@ _cognito = boto3.client("cognito-idp", region_name=AWS_REGION)
 def _export_lifts(athlete_id: int) -> list[dict]:
     """All of an athlete's lifts with sets and subsets nested, using one query."""
     rows = query(
-        """SELECT l.id AS lift_id, l.date, l.body_weight, l.program_name, l.program_day_name,
+        """SELECT l.id AS lift_id, l.date, l.body_weight_decimal AS body_weight, l.program_name, l.program_day_name,
                   s.id AS set_id, s.position AS set_position,
                   sub.id AS subset_id, sub.position AS subset_position,
                   sub.reps, sub.rir, sub.weight,
@@ -133,7 +133,7 @@ def export_athlete(req):
 def export_me(req):
     """Everything the coach holds. Never includes cognito_sub."""
     me = req["coach_id"]
-    [coach] = query("SELECT first_name, last_name FROM workout.coach WHERE id = :me", me=me)
+    [coach] = query("SELECT first_name, last_name, weight_unit FROM workout.coach WHERE id = :me", me=me)
     athletes = query(
         """SELECT id, first_name, last_name, dob, gender, height, archived_at
              FROM workout.athlete WHERE coach_id = :me ORDER BY id""",

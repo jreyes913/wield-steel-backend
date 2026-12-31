@@ -117,8 +117,8 @@ def test_another_coachs_ids_in_a_body_are_refused(make_coach):
     assert ok(owner.get(f"/athletes/{theirs['athlete']}/programs"))[0]["id"] == theirs["program"]
 
 
-def test_me_is_the_coach_and_only_the_name_changes(make_coach):
+def test_me_is_the_coach_and_only_their_own_settings_change(make_coach):
     coach = make_coach("Coach")
-    assert ok(coach.get("/me")) == {"id": coach.id, "first_name": "Coach", "last_name": None}
+    assert ok(coach.get("/me")) == {"id": coach.id, "first_name": "Coach", "last_name": None, "weight_unit": None}
     assert ok(coach.put("/me", {"last_name": "Carter"}))["last_name"] == "Carter"
     assert coach.put("/me", {"username": "x"})[0] == 400
