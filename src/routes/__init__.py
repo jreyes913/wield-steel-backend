@@ -1,6 +1,6 @@
 """The route table: METHOD + path pattern -> handler(req).
 
-ROUTES holds (method, compiled regex, handler, pattern). {id} captures a number from the URL. To add an endpoint, write a
+ROUTES holds (method, compiled regex, handler, pattern). {id} captures a number from the URL, {undo_id} a uuid. To add an endpoint, write a
 handler(req) in the matching module and add one line here.
 """
 
@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import re
 
-from . import account, athletes, groups, lifts, notes, profile, programs, progress, reference
+from . import account, athletes, groups, lifts, notes, profile, programs, progress, reference, undo
 
 
 def _compile(pattern: str) -> re.Pattern:
-    return re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>\\d+)", pattern) + "/?$")
+    pattern = pattern.replace("{undo_id}", r"(?P<undo_id>[0-9a-fA-F-]{36})")  # a uuid, not a number
+    return re.compile("^" + re.sub(r"\{([a-z_]+)\}", r"(?P<\1>\\d+)", pattern) + "/?$")
 
 
 _ROUTES = [
@@ -48,6 +49,7 @@ _ROUTES = [
     ("POST",   "/lifts/{id}/sets",            lifts.add_set_to_lift),
     ("POST",   "/lifts/{id}/apply",           lifts.apply_program_day),
     ("PUT",    "/lifts/{id}/results",         lifts.save_results),
+    ("POST",   "/lifts/{id}/sets/delete",     lifts.delete_sets),
     ("DELETE", "/sets/{id}",                  lifts.delete_set),
     ("POST",   "/sets/{id}/subsets",          lifts.add_subset_to_set),
     ("PUT",    "/subsets/{id}",               lifts.update_subset),
@@ -63,10 +65,13 @@ _ROUTES = [
     ("PUT",    "/program-days/{id}",          programs.update_program_day),
     ("DELETE", "/program-days/{id}",          programs.delete_program_day),
     ("POST",   "/program-days/{id}/sets",     programs.add_program_set),
+    ("POST",   "/program-days/{id}/sets/delete", programs.delete_program_sets),
     ("DELETE", "/program-sets/{id}",          programs.delete_program_set),
     ("POST",   "/program-sets/{id}/subsets",  programs.add_program_subset),
     ("PUT",    "/program-subsets/{id}",       programs.update_program_subset),
     ("DELETE", "/program-subsets/{id}",       programs.delete_program_subset),
+    # Restoring something just deleted
+    ("POST",   "/undo/{undo_id}",             undo.undo),
     # Coach groups
     ("GET",    "/coach-groups",               groups.list_groups),
     ("POST",   "/coach-groups",               groups.create_group),

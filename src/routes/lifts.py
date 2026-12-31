@@ -16,8 +16,10 @@ from ..db import Tx, query, transaction
 from ..responses import HttpError, respond
 from ..roster import as_date, best_e1rm
 from ..rows import assert_exists, display_name, public_lift, update_row
+from ..undo import lift_rows, rows_of, save_copy, set_rows
 from ..validation import (
-    not_negative, optional, path_id, require_fields, to_date, to_float, to_int, validate_subsets,
+    not_negative, optional, path_id, require_fields, to_date, to_float, to_int, to_set_ids,
+    validate_subsets,
 )
 
 SUBSET_FIELDS = {
@@ -165,13 +167,16 @@ def update_lift(req):
 
 def delete_lift(req):
     lift_id = path_id(req)
+    me = req["coach_id"]
 
     def work(tx: Tx):
-        own_lift(lift_id, req["coach_id"], tx)
+        lift = own_lift(lift_id, me, tx)
+        rows, note_ids = lift_rows(tx, lift_id)
+        undo_id = save_copy(tx, me, "lift", rows, lift["athlete_id"], note_ids=note_ids)
         delete_lift_tree(tx, lift_id)
+        return undo_id
 
-    transaction(work)
-    return respond(200, {"deleted": lift_id})
+    return respond(200, {"deleted": lift_id, "undo_id": transaction(work)})
 
 
 # ---------- Sets and subsets in a lift ----------
@@ -213,15 +218,39 @@ def add_set_to_lift(req):
     return respond(201, transaction(work))
 
 
+def _delete_sets(tx: Tx, me: int, athlete_id: int, set_ids: list[int]) -> str:
+    """Delete sets already known to be the coach's, keeping one copy of them all."""
+    undo_id = save_copy(tx, me, "sets", set_rows(tx, set_ids), athlete_id)
+    for set_id in set_ids:
+        delete_set_tree(tx, set_id)
+    return undo_id
+
+
 def delete_set(req):
     set_id = path_id(req)
+    me = req["coach_id"]
 
     def work(tx: Tx):
-        own_set(set_id, req["coach_id"], tx)
-        delete_set_tree(tx, set_id)
+        lift = own_lift(own_set(set_id, me, tx)["lift_id"], me, tx)
+        return _delete_sets(tx, me, lift["athlete_id"], [set_id])
 
-    transaction(work)
-    return respond(200, {"deleted": set_id})
+    return respond(200, {"deleted": set_id, "undo_id": transaction(work)})
+
+
+def delete_sets(req):
+    """{set_ids}: several sets of one session, all deleted or none."""
+    lift_id = path_id(req)
+    me = req["coach_id"]
+    set_ids = to_set_ids(req["body"].get("set_ids"))
+
+    def work(tx: Tx):
+        lift = own_lift(lift_id, me, tx)
+        mine = {r["id"] for r in rows_of(tx, "exercise_set", "lift_id", lift_id)}
+        if not mine.issuperset(set_ids):
+            raise HttpError(404, "Set not found")
+        return _delete_sets(tx, me, lift["athlete_id"], set_ids)
+
+    return respond(200, {"deleted": set_ids, "undo_id": transaction(work)})
 
 
 def add_subset_to_set(req):
@@ -247,9 +276,17 @@ def update_subset(req):
 
 def delete_subset(req):
     subset_id = path_id(req)
-    own_subset(subset_id, req["coach_id"])
-    query("DELETE FROM workout.exercise_subset WHERE id = :id", id=subset_id)
-    return respond(200, {"deleted": subset_id})
+    me = req["coach_id"]
+
+    def work(tx: Tx):
+        exercise_set = own_set(own_subset(subset_id, me, tx)["exercise_set_id"], me, tx)
+        lift = own_lift(exercise_set["lift_id"], me, tx)
+        rows = {"exercise_subset": rows_of(tx, "exercise_subset", "id", subset_id)}
+        undo_id = save_copy(tx, me, "subset", rows, lift["athlete_id"])
+        tx.query("DELETE FROM workout.exercise_subset WHERE id = :id", id=subset_id)
+        return undo_id
+
+    return respond(200, {"deleted": subset_id, "undo_id": transaction(work)})
 
 
 # ---------- Planned work: apply a program day ----------

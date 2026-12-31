@@ -14,9 +14,10 @@ from ..cascade import delete_program_day_tree, delete_program_set_tree, delete_p
 from ..db import Tx, query, transaction
 from ..responses import HttpError, respond
 from ..rows import assert_exists, update_row
+from ..undo import day_rows, program_rows, program_set_rows, rows_of, save_copy
 from ..validation import (
     not_negative, optional, path_id, require_fields, to_date, to_float, to_id_list, to_int, to_name,
-    validate_subsets,
+    to_set_ids, validate_subsets,
 )
 
 PROGRAM_FIELDS = {
@@ -138,13 +139,15 @@ def update_program(req):
 def delete_program(req):
     """Delete a program and its assignments. Lifts already logged from it keep their targets."""
     program_id = path_id(req)
+    me = req["coach_id"]
 
     def work(tx: Tx):
-        own_program(program_id, req["coach_id"], tx)
+        own_program(program_id, me, tx)
+        undo_id = save_copy(tx, me, "program", program_rows(tx, program_id))
         delete_program_tree(tx, program_id)
+        return undo_id
 
-    transaction(work)
-    return respond(200, {"deleted": program_id})
+    return respond(200, {"deleted": program_id, "undo_id": transaction(work)})
 
 
 # ---------- Assignments ----------
@@ -227,13 +230,15 @@ def update_program_day(req):
 
 def delete_program_day(req):
     day_id = path_id(req)
+    me = req["coach_id"]
 
     def work(tx: Tx):
-        own_program_day(day_id, req["coach_id"], tx)
+        own_program_day(day_id, me, tx)
+        undo_id = save_copy(tx, me, "program_day", day_rows(tx, day_id))
         delete_program_day_tree(tx, day_id)
+        return undo_id
 
-    transaction(work)
-    return respond(200, {"deleted": day_id})
+    return respond(200, {"deleted": day_id, "undo_id": transaction(work)})
 
 
 # ---------- Program sets and subsets ----------
@@ -276,15 +281,39 @@ def add_program_set(req):
     return respond(201, transaction(work))
 
 
+def _delete_program_sets(tx: Tx, me: int, set_ids: list[int]) -> str:
+    """Delete sets already known to be the coach's, keeping one copy of them all."""
+    undo_id = save_copy(tx, me, "program_sets", program_set_rows(tx, set_ids))
+    for set_id in set_ids:
+        delete_program_set_tree(tx, set_id)
+    return undo_id
+
+
 def delete_program_set(req):
     set_id = path_id(req)
+    me = req["coach_id"]
 
     def work(tx: Tx):
-        own_program_set(set_id, req["coach_id"], tx)
-        delete_program_set_tree(tx, set_id)
+        own_program_set(set_id, me, tx)
+        return _delete_program_sets(tx, me, [set_id])
 
-    transaction(work)
-    return respond(200, {"deleted": set_id})
+    return respond(200, {"deleted": set_id, "undo_id": transaction(work)})
+
+
+def delete_program_sets(req):
+    """{set_ids}: several sets of one program day, all deleted or none."""
+    day_id = path_id(req)
+    me = req["coach_id"]
+    set_ids = to_set_ids(req["body"].get("set_ids"))
+
+    def work(tx: Tx):
+        own_program_day(day_id, me, tx)
+        mine = {r["id"] for r in rows_of(tx, "program_exercise_set", "program_lift_id", day_id)}
+        if not mine.issuperset(set_ids):
+            raise HttpError(404, "Program set not found")
+        return _delete_program_sets(tx, me, set_ids)
+
+    return respond(200, {"deleted": set_ids, "undo_id": transaction(work)})
 
 
 def add_program_subset(req):
@@ -314,6 +343,13 @@ def update_program_subset(req):
 
 def delete_program_subset(req):
     subset_id = path_id(req)
-    own_program_subset(subset_id, req["coach_id"])
-    query("DELETE FROM workout.program_exercise_subset WHERE id = :id", id=subset_id)
-    return respond(200, {"deleted": subset_id})
+    me = req["coach_id"]
+
+    def work(tx: Tx):
+        own_program_subset(subset_id, me, tx)
+        rows = {"program_exercise_subset": rows_of(tx, "program_exercise_subset", "id", subset_id)}
+        undo_id = save_copy(tx, me, "program_subset", rows)
+        tx.query("DELETE FROM workout.program_exercise_subset WHERE id = :id", id=subset_id)
+        return undo_id
+
+    return respond(200, {"deleted": subset_id, "undo_id": transaction(work)})

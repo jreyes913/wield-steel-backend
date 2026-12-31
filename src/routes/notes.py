@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from ..auth import own_athlete, own_lift, own_note
-from ..db import query
+from ..db import Tx, query, transaction
 from ..responses import HttpError, respond
+from ..undo import rows_of, save_copy
 from ..validation import optional, path_id, require_fields, to_int, to_name
 
 MAX_NOTE = 4000
@@ -62,6 +63,13 @@ def update_note(req):
 
 def delete_note(req):
     note_id = path_id(req)
-    own_note(note_id, req["coach_id"])
-    query("DELETE FROM workout.athlete_note WHERE id = :id", id=note_id)
-    return respond(200, {"deleted": note_id})
+    me = req["coach_id"]
+
+    def work(tx: Tx):
+        note = own_note(note_id, me, tx)
+        rows = {"athlete_note": rows_of(tx, "athlete_note", "id", note_id)}
+        undo_id = save_copy(tx, me, "note", rows, note["athlete_id"])
+        tx.query("DELETE FROM workout.athlete_note WHERE id = :id", id=note_id)
+        return undo_id
+
+    return respond(200, {"deleted": note_id, "undo_id": transaction(work)})

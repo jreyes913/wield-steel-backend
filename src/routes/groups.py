@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from ..db import Tx, query, transaction
 from ..responses import HttpError, respond
+from ..undo import rows_of, save_copy
 from ..validation import path_id, require_fields, to_id_list, to_text
 
 MAX_GROUPS = 20
@@ -38,7 +39,7 @@ def _member_ids(tx: Tx, me: int, raw) -> list[int]:
     return ids
 
 
-def _name_taken(tx: Tx, me: int, name: str, except_id: int | None = None) -> bool:
+def name_taken(tx: Tx, me: int, name: str, except_id: int | None = None) -> bool:
     rows = tx.query(
         "SELECT id FROM workout.coach_group WHERE coach_id = :me AND lower(name) = lower(:name)",
         me=me, name=name,
@@ -66,7 +67,7 @@ def create_group(req):
         ids = _member_ids(tx, me, body.get("athlete_ids", []))
         if tx.query("SELECT COUNT(*) AS n FROM workout.coach_group WHERE coach_id = :me", me=me)[0]["n"] >= MAX_GROUPS:
             raise HttpError(422, f"You can have at most {MAX_GROUPS} groups")
-        if _name_taken(tx, me, name):
+        if name_taken(tx, me, name):
             raise HttpError(409, "You already have a group with that name")
         [row] = tx.query(
             "INSERT INTO workout.coach_group (coach_id, name) VALUES (:me, :name) RETURNING id",
@@ -93,7 +94,7 @@ def update_group(req):
         name = rows[0]["name"]
         if "name" in body:
             name = _group_name(body)
-            if _name_taken(tx, me, name, except_id=group_id):
+            if name_taken(tx, me, name, except_id=group_id):
                 raise HttpError(409, "You already have a group with that name")
             tx.query("UPDATE workout.coach_group SET name = :name WHERE id = :g", name=name, g=group_id)
         if "athlete_ids" in body:
@@ -113,11 +114,15 @@ def delete_group(req):
     def work(tx: Tx):
         if not tx.query("SELECT 1 AS ok FROM workout.coach_group WHERE id = :g AND coach_id = :me", g=group_id, me=me):
             raise HttpError(404, "Group not found")
+        undo_id = save_copy(tx, me, "group", {
+            "coach_group": rows_of(tx, "coach_group", "id", group_id),
+            "coach_group_member": rows_of(tx, "coach_group_member", "group_id", group_id),
+        })
         tx.query("DELETE FROM workout.coach_group_member WHERE group_id = :g", g=group_id)
         tx.query("DELETE FROM workout.coach_group WHERE id = :g", g=group_id)
+        return undo_id
 
-    transaction(work)
-    return respond(200, {"deleted": group_id})
+    return respond(200, {"deleted": group_id, "undo_id": transaction(work)})
 
 
 def list_groups(req):

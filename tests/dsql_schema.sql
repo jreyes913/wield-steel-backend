@@ -146,3 +146,14 @@ CREATE INDEX ASYNC IF NOT EXISTS program_assignment_athlete_idx ON workout.progr
 CREATE INDEX ASYNC IF NOT EXISTS program_assignment_coach_idx ON workout.program_assignment (coach_id);
 CREATE INDEX ASYNC IF NOT EXISTS athlete_note_athlete_idx ON workout.athlete_note (athlete_id);
 CREATE INDEX ASYNC IF NOT EXISTS athlete_note_lift_idx ON workout.athlete_note (lift_id);
+CREATE TABLE IF NOT EXISTS workout.deleted_item (
+  id uuid DEFAULT gen_random_uuid() NOT NULL,
+  coach_id bigint NOT NULL,
+  athlete_id bigint,
+  kind text NOT NULL,
+  data text NOT NULL,
+  deleted_at timestamp with time zone DEFAULT now() NOT NULL,
+  PRIMARY KEY (id)
+);
+CREATE INDEX ASYNC IF NOT EXISTS deleted_item_coach_idx ON workout.deleted_item (coach_id);
+CREATE INDEX ASYNC IF NOT EXISTS deleted_item_athlete_idx ON workout.deleted_item (athlete_id);

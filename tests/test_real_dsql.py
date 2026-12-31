@@ -20,6 +20,7 @@ from src import db
 from src.config import RATE_LIMIT_MAX
 
 from .conftest import Caller, add_athlete, add_lift, add_program, ok, subsets_of
+from .test_undo import DELETES, build
 from .dsql_helpers import connect, ddl
 from .dsql_helpers import tables as tables_in
 
@@ -82,7 +83,7 @@ def real_db(fake_db, conn, tables, monkeypatch):
         conn.run(f"DELETE FROM {SCHEMA}.{t}")
     conn.run(f"INSERT INTO {SCHEMA}.muscle_group (id, name) OVERRIDING SYSTEM VALUE VALUES (1, 'Chest')")
     conn.run(f"INSERT INTO {SCHEMA}.exercise (id, name, muscle_group_id) OVERRIDING SYSTEM VALUE "
-             "VALUES (1, 'Bench Press', 1)")
+             "VALUES (1, 'Bench Press', 1), (2, 'Incline Press', 1)")
 
 
 def count(conn, table):
@@ -149,3 +150,57 @@ def test_rate_limit(real_db, make_coach):
     for i in range(RATE_LIMIT_MAX):
         assert coach.post("/coach-groups", {"name": f"g{i}"})[0] == 201
     assert coach.post("/coach-groups", {"name": "one more"})[0] == 429
+
+
+def everything(conn, tables):
+    """Every row the coach holds, column by column."""
+    return {
+        t: sorted(conn.run(f"SELECT * FROM {SCHEMA}.{t}"), key=repr)
+        for t in tables if t not in ("deleted_item", "rate_limit")
+    }
+
+
+def test_undo_restores_every_kind_with_its_original_ids(real_db, make_coach, conn, tables):
+    coach = make_coach()
+    ids = build(coach)
+    before = everything(conn, tables)
+    for kind, delete in DELETES.items():
+        deleted = ok(delete(coach, ids))
+        assert everything(conn, tables) != before, kind
+        ok(coach.post(f"/undo/{deleted['undo_id']}"))
+        assert everything(conn, tables) == before, kind
+        assert coach.post(f"/undo/{deleted['undo_id']}")[0] == 404, kind
+    assert count(conn, "deleted_item") == 0
+    # New rows still get ids of their own after old ones have been put back.
+    add_athlete(coach, "Cy")
+    add_lift(coach, ids["athlete"], "2026-03-01")
+
+
+def test_copies_expire_and_go_with_the_athlete_and_the_account(real_db, make_coach, conn):
+    coach = make_coach()
+    ids = build(coach)
+    old = ok(DELETES["note"](coach, ids))["undo_id"]
+    conn.run(f"UPDATE {SCHEMA}.deleted_item SET deleted_at = now() - interval '25 hours'")
+    assert coach.post(f"/undo/{old}")[0] == 409
+    ok(DELETES["session"](coach, ids))
+    assert count(conn, "deleted_item") == 1
+    program = ok(DELETES["program"](coach, ids))["undo_id"]
+    assert coach.delete(f"/athletes/{ids['athlete']}", {"confirm": "Ann"}) == (200, {"done": True})
+    assert count(conn, "deleted_item") == 1  # the program, without her
+    ok(coach.post(f"/undo/{program}"))
+    assert [r[0] for r in conn.run(f"SELECT athlete_id FROM {SCHEMA}.program_assignment")] == [ids["other"]]
+    ok(DELETES["group"](coach, ids))
+    assert coach.delete("/me", {"confirm": "DELETE"}) == (200, {"done": True})
+    assert count(conn, "deleted_item") == 0
+
+
+def test_decimal_body_weight_and_unit(real_db, make_coach):
+    coach = make_coach()
+    athlete = add_athlete(coach)
+    for i, weight in enumerate((80.5, 80.3, 181)):
+        lift = add_lift(coach, athlete, f"2026-01-0{i + 1}", body_weight=weight)
+        assert ok(coach.get(f"/lifts/{lift}"))["body_weight"] == weight
+    assert [p["body_weight"] for p in ok(coach.get(f"/athletes/{athlete}/progress/body-weight"))] == [80.5, 80.3, 181]
+    assert coach.put(f"/lifts/{lift}", {"body_weight": -1})[0] == 400
+    assert ok(coach.put("/me", {"weight_unit": "lb"}))["weight_unit"] == "lb"
+    assert coach.put("/me", {"weight_unit": "st"})[0] == 400

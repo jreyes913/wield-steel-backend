@@ -27,34 +27,36 @@ sqlite3.register_adapter(date, lambda d: d.isoformat())
 sqlite3.register_adapter(datetime, lambda d: d.isoformat())
 
 SCHEMA = """
-CREATE TABLE workout.coach (id INTEGER PRIMARY KEY, cognito_sub TEXT UNIQUE NOT NULL,
+CREATE TABLE workout.coach (id INTEGER PRIMARY KEY AUTOINCREMENT, cognito_sub TEXT UNIQUE NOT NULL,
   first_name TEXT, last_name TEXT, weight_unit TEXT);
-CREATE TABLE workout.athlete (id INTEGER PRIMARY KEY,
+CREATE TABLE workout.athlete (id INTEGER PRIMARY KEY AUTOINCREMENT,
   first_name TEXT, last_name TEXT, dob TEXT, gender TEXT, height INTEGER,
   coach_id INTEGER, archived_at TEXT);
-CREATE TABLE workout.muscle_group (id INTEGER PRIMARY KEY, name TEXT);
-CREATE TABLE workout.exercise (id INTEGER PRIMARY KEY, name TEXT, muscle_group_id INTEGER,
+CREATE TABLE workout.muscle_group (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT);
+CREATE TABLE workout.exercise (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, muscle_group_id INTEGER,
   difficulty REAL, complexity TEXT);
-CREATE TABLE workout.lift (id INTEGER PRIMARY KEY, date TEXT, athlete_id INTEGER, body_weight INTEGER,
+CREATE TABLE workout.lift (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, athlete_id INTEGER, body_weight INTEGER,
   program_lift_id INTEGER, program_name TEXT, program_day_name TEXT, body_weight_decimal REAL);
-CREATE TABLE workout.exercise_set (id INTEGER PRIMARY KEY, lift_id INTEGER, position INTEGER);
-CREATE TABLE workout.exercise_subset (id INTEGER PRIMARY KEY, exercise_set_id INTEGER,
+CREATE TABLE workout.exercise_set (id INTEGER PRIMARY KEY AUTOINCREMENT, lift_id INTEGER, position INTEGER);
+CREATE TABLE workout.exercise_subset (id INTEGER PRIMARY KEY AUTOINCREMENT, exercise_set_id INTEGER,
   exercise_id INTEGER, position INTEGER, reps INTEGER, rir INTEGER, weight REAL,
   target_reps INTEGER, target_rir INTEGER, target_weight REAL);
-CREATE TABLE workout.program (id INTEGER PRIMARY KEY, name TEXT,
+CREATE TABLE workout.program (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT,
   start_date TEXT, end_date TEXT, coach_id INTEGER);
-CREATE TABLE workout.program_lift (id INTEGER PRIMARY KEY, program_id INTEGER, name TEXT);
-CREATE TABLE workout.program_exercise_set (id INTEGER PRIMARY KEY, program_lift_id INTEGER, position INTEGER);
-CREATE TABLE workout.program_exercise_subset (id INTEGER PRIMARY KEY, program_exercise_set_id INTEGER,
+CREATE TABLE workout.program_lift (id INTEGER PRIMARY KEY AUTOINCREMENT, program_id INTEGER, name TEXT);
+CREATE TABLE workout.program_exercise_set (id INTEGER PRIMARY KEY AUTOINCREMENT, program_lift_id INTEGER, position INTEGER);
+CREATE TABLE workout.program_exercise_subset (id INTEGER PRIMARY KEY AUTOINCREMENT, program_exercise_set_id INTEGER,
   exercise_id INTEGER, position INTEGER, reps INTEGER, rir INTEGER, weight REAL, percent_1rm REAL);
 CREATE TABLE workout.program_assignment (program_id INTEGER, athlete_id INTEGER, coach_id INTEGER,
   assigned_at TEXT, PRIMARY KEY (program_id, athlete_id));
-CREATE TABLE workout.athlete_note (id INTEGER PRIMARY KEY, coach_id INTEGER, athlete_id INTEGER,
+CREATE TABLE workout.athlete_note (id INTEGER PRIMARY KEY AUTOINCREMENT, coach_id INTEGER, athlete_id INTEGER,
   lift_id INTEGER, body TEXT, created_at TEXT, updated_at TEXT);
-CREATE TABLE workout.coach_group (id INTEGER PRIMARY KEY, coach_id INTEGER, name TEXT);
+CREATE TABLE workout.coach_group (id INTEGER PRIMARY KEY AUTOINCREMENT, coach_id INTEGER, name TEXT);
 CREATE TABLE workout.coach_group_member (group_id INTEGER, coach_id INTEGER, athlete_id INTEGER,
   PRIMARY KEY (group_id, athlete_id));
-CREATE TABLE workout.rate_limit (id INTEGER PRIMARY KEY, athlete_id INTEGER, action TEXT, created_at TEXT);
+CREATE TABLE workout.rate_limit (id INTEGER PRIMARY KEY AUTOINCREMENT, athlete_id INTEGER, action TEXT, created_at TEXT);
+CREATE TABLE workout.deleted_item (id TEXT PRIMARY KEY, coach_id INTEGER NOT NULL, athlete_id INTEGER,
+  kind TEXT NOT NULL, data TEXT NOT NULL, deleted_at TEXT NOT NULL);
 INSERT INTO workout.muscle_group (id, name) VALUES (1, 'Chest');
 INSERT INTO workout.exercise (id, name, muscle_group_id) VALUES (1, 'Bench Press', 1);
 INSERT INTO workout.exercise (id, name, muscle_group_id) VALUES (2, 'Incline Press', 1);

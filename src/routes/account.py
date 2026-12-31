@@ -11,7 +11,7 @@ from ..auth import forget_coach, own_athlete
 from ..cascade import delete_program_tree
 from ..config import AWS_REGION, COGNITO_USER_POOL_ID, DELETE_TIME_BUDGET_SECONDS
 from ..db import Tx, query, transaction
-from ..deletion import delete_athlete_data
+from ..deletion import delete_athlete_data, delete_copies
 from ..responses import HttpError, respond
 from ..rows import display_name
 from ..validation import path_id, to_text
@@ -180,6 +180,8 @@ def _delete_in_batches(me: int, deadline: float) -> bool:
 
         transaction(drop_group)
 
+    if not delete_copies("coach_id", me, deadline):
+        return False
     if time.monotonic() > deadline:
         return False
     # The attempt log (at most a few dozen rows, since old ones are purged on read).

@@ -53,6 +53,11 @@ Athletes
     PUT    /notes/{id}                  {body}
     DELETE /notes/{id}
 
+Undo. Every DELETE below, and DELETE /notes/{id}, answers {deleted, undo_id}.
+    POST   /undo/{undo_id}              puts it back with the same ids; once, for 24 hours. 404 if
+                                        unknown, used or not yours; 409 if it can't go back.
+                                        Deleting an athlete or account can't be undone
+
 Reference data (shared by everyone)
     GET    /muscle-groups
     GET    /exercises
@@ -67,6 +72,7 @@ Logged workouts
                                         and target_weight; reps, rir and weight stay empty. 409 if
                                         the lift already follows a different day
     PUT    /lifts/{id}/results          {subsets: [{id, reps, rir, weight}]}  all saved or none
+    POST   /lifts/{id}/sets/delete      {set_ids}  several of its sets, all or none, one undo_id
     DELETE /sets/{id}                   deletes the set and its subsets
     POST   /sets/{id}/subsets           {exercise_id, position, reps?, rir?, weight?}
     PUT    /subsets/{id}                {exercise_id?, position?, reps?, rir?, weight?}
@@ -85,6 +91,7 @@ Programs (templates). A program has days, days have sets, sets have subsets.
     DELETE /program-days/{id}
     POST   /program-days/{id}/sets      {position, subsets: [{exercise_id, position, reps?, rir?,
                                         weight?, percent_1rm?}]}  weight or percent_1rm, not both
+    POST   /program-days/{id}/sets/delete  {set_ids}  as for a lift's sets
     DELETE /program-sets/{id}
     POST   /program-sets/{id}/subsets   one subset, as above
     PUT    /program-subsets/{id}        any of the subset fields
@@ -117,6 +124,7 @@ Code layout (src/)
     throttle.py     per-coach attempt limits (workout.rate_limit)
     logs.py         log_event(): one JSON object per log line
     routes/         one module per endpoint group, plus the ROUTES table
+    undo.py         copies of what was deleted, kept 24 hours
     auth.py         caller identity and ownership checks
     db.py           DSQL connection, query(), transaction()
     rows.py         assert_exists(), update_row()

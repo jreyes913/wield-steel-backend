@@ -8,11 +8,15 @@ import time
 
 from . import config, throttle
 from .auth import claims_from_event, current_coach_id
+from .db import pg_code
 from .logs import log_event
 from .responses import HttpError, parse_body, respond
 from .routes import ROUTES
+from .undo import TOO_LARGE
 
 log = logging.getLogger()
+
+ROW_LIMIT = "54000"  # SQLSTATE program_limit_exceeded
 
 
 def _dispatch(event: dict, method: str, path: str, seen: dict) -> dict:
@@ -47,7 +51,10 @@ def _dispatch(event: dict, method: str, path: str, seen: dict) -> dict:
         return respond(err.status, {"error": str(err)})
     except (ValueError, TypeError) as err:
         return respond(400, {"error": f"Bad input: {err}"})
-    except Exception:
+    except Exception as err:
+        # DSQL limits how much one transaction may change. Nothing was changed.
+        if pg_code(err) == ROW_LIMIT:
+            return respond(409, {"error": TOO_LARGE})
         log.exception("Unhandled error")
         return respond(500, {"error": "Internal server error"})
 

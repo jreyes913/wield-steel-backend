@@ -60,6 +60,7 @@ VALUES (<unused id>, '<sub>', 'First', 'Last');
 | `program_assignment` | which athletes have which program |
 | `athlete_note` | the coach's private notes, optionally on a lift |
 | `coach_group`, `coach_group_member` | the coach's groups of athletes |
+| `deleted_item` | what was just deleted, as JSON, for undo: `id` (uuid), `coach_id`, `athlete_id` (null for programs and groups), `kind`, `data`, `deleted_at` |
 
 DSQL can't change a column's type, so decimal body weights live in `body_weight_decimal`. The old
 integer column `lift.body_weight` is no longer read or written; dropping it is a later job.
@@ -75,6 +76,30 @@ of 1RM becomes a weight using the athlete's best estimated 1RM in the 90 days be
 **Roster numbers** are worked out in `src/roster.py` (no database access) from a fixed number of
 queries. Thresholds are in `src/config.py`. Completion can't see sessions that were skipped
 entirely, because programs have no schedule.
+
+## Undo
+
+Each delete route copies the rows into `deleted_item` in the same transaction as the delete
+(`src/undo.py`), and `POST /undo/{undo_id}` inserts them again with their original ids. A copy
+lasts 24 hours: older ones are refused, and are erased when that coach next deletes something,
+because DSQL has no expiry. Deleting an athlete erases every copy holding their data (and takes
+them out of copied programs and groups); deleting an account erases all of the coach's copies.
+
+A transaction may change about 3,000 rows. A session or program of 1,000 sets deletes and restores
+(tried on staging); at 1,600 sets the delete answers 409 and nothing changes.
+
+```sql
+CREATE TABLE workout.deleted_item (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  coach_id   bigint NOT NULL,
+  athlete_id bigint,
+  kind       text NOT NULL,
+  data       text NOT NULL,
+  deleted_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX ASYNC deleted_item_coach_idx ON workout.deleted_item (coach_id);
+CREATE INDEX ASYNC deleted_item_athlete_idx ON workout.deleted_item (athlete_id);
+```
 
 ## Account export, athlete export and deletion
 
@@ -177,7 +202,7 @@ python -m pytest
 The tests call the real Lambda handler against an in-memory SQLite database that stands in for
 DSQL (`tests/conftest.py` replaces only `get_conn()`), so they need no AWS access and never touch
 the `workout` schema. They cover sign-in without a coach row, another coach's ids on every route,
-planned and performed work, the roster numbers, deletion and export and rate limits.
+planned and performed work, the roster numbers, units, undo, deletion and export and rate limits.
 SQLite is not DSQL, so `tests/test_real_dsql.py` runs the main flows against a real cluster. It is skipped unless both variables are set:
 
 ```bash
@@ -187,5 +212,5 @@ DSQL_TEST_ENDPOINT=<staging cluster endpoint> DSQL_TEST_SCHEMA=wield_test python
 Use the staging cluster, never production; the run refuses the production endpoint and the name
 `workout`. It needs `aws login` credentials (it asks the AWS CLI for a DSQL token), and drops and
 recreates the tables in the scratch schema (`wield_test`) each run. Keep
-`tests/dsql_schema.sql` in step with production. Row limits per transaction are still not tested.
+`tests/dsql_schema.sql` in step with production. Row limits per transaction are not tested there (see "Undo").
 `requirements-dev.txt` is not read by `deploy.sh`, so the Lambda package is unchanged.

@@ -17,7 +17,8 @@ def test_signed_in_without_a_coach_row_gets_403_and_creates_nothing(make_coach, 
     former = Caller("sub-former-athlete", "former")
     before = all_counts(sql)
     for method, _, _, pattern in ROUTES:
-        code, body = former.call(method, pattern.replace("{id}", "1"), {})
+        path = pattern.replace("{id}", "1").replace("{undo_id}", "00000000-0000-0000-0000-000000000000")
+        code, body = former.call(method, path, {})
         assert (code, body) == (403, {"error": "This account isn't set up as a coach"}), (method, pattern)
     assert all_counts(sql) == before
 
@@ -66,6 +67,8 @@ BODIES = {
     ("POST", "/program-sets/{id}/subsets"): {"exercise_id": 1, "position": 2},
     ("PUT", "/program-subsets/{id}"): {"reps": 1},
     ("PUT", "/coach-groups/{id}"): {"name": "Stolen"},
+    ("POST", "/lifts/{id}/sets/delete"): {"set_ids": [1]},
+    ("POST", "/program-days/{id}/sets/delete"): {"set_ids": [1]},
 }
 PREFIXES = {
     "/athletes": "athlete", "/notes": "note", "/lifts": "lift", "/sets": "set", "/subsets": "subset",

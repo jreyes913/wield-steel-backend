@@ -92,6 +92,16 @@ def to_id_list(value: Any, field: str = "athlete_ids") -> list[int]:
     return list(dict.fromkeys(value))
 
 
+MAX_SETS_AT_ONCE = 500
+
+
+def to_set_ids(value: Any) -> list[int]:
+    ids = to_id_list(value, "set_ids")
+    if not 0 < len(ids) <= MAX_SETS_AT_ONCE:
+        raise HttpError(400, f"set_ids must list between 1 and {MAX_SETS_AT_ONCE} sets")
+    return ids
+
+
 def optional(convert: Callable, value: Any, field: str):
     """Convert a value that is allowed to be missing or null."""
     return None if value is None else convert(value, field)

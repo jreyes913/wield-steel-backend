@@ -15,7 +15,7 @@ class HttpError(Exception):
         self.status = status
 
 
-def _json_default(value: Any):
+def json_default(value: Any):
     if isinstance(value, (date, datetime)):
         return value.isoformat()
     if isinstance(value, Decimal):
@@ -27,7 +27,7 @@ def respond(status: int, body: Any) -> dict:
     return {
         "statusCode": status,
         "headers": {"content-type": "application/json"},
-        "body": json.dumps(body, default=_json_default),
+        "body": json.dumps(body, default=json_default),
     }
 
 
